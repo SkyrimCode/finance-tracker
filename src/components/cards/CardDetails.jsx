@@ -4,9 +4,11 @@ import { Button, Checkbox, TextField, IconButton } from "@mui/material";
 import EditIcon from "@mui/icons-material/Edit";
 import CustomBreadcrumbs from "../custom/Breadcrumbs";
 import { useParams, useNavigate } from "react-router-dom";
-import { getDatabase, ref, get, set, update } from "firebase/database";
+import { getDatabase, ref, get, update } from "firebase/database";
 import { getAuth } from "firebase/auth";
 import app from "../../firebase";
+import { useToast } from "../../context/ToastContext";
+import { formatDueDate, getCurrentCycle } from "../../utils/cardUtils";
 
 const CardDetails = () => {
   const { cardId } = useParams();
@@ -21,6 +23,7 @@ const CardDetails = () => {
     billPaid: false,
   });
   const navigate = useNavigate();
+  const { showToast } = useToast();
 
   useEffect(() => {
     const db = getDatabase(app);
@@ -32,24 +35,11 @@ const CardDetails = () => {
       const cardSnap = await get(ref(db, `users/${email}/cards/${cardId}`));
       const cardData = cardSnap.val() || {};
       setCard(cardData);
-      const now = new Date();
-      const monthKey = `${now.getFullYear()}-${String(
-        now.getMonth() + 1
-      ).padStart(2, "0")}`;
 
-      let statement = cardData.statements?.[monthKey];
-      if (!statement) {
-        statement = {
-          totalDue: "",
-          amountPaid: "",
-          billPaid: false,
-        };
-
-        await set(
-          ref(db, `users/${email}/cards/${cardId}/statements/${monthKey}`),
-          statement
-        );
-      }
+      // Only read the current bill here; it's written on Save. (Creating an
+      // empty one on view made the list show "Due in X days" for ₹0.)
+      const { key } = getCurrentCycle(cardData);
+      const statement = cardData.statements?.[key] || {};
       setForm({
         cardName: cardData.cardName || "",
         bankName: cardData.bankName || "",
@@ -116,13 +106,10 @@ const CardDetails = () => {
     const user = auth.currentUser;
     if (!user) return;
     const email = user.email.replace(/\./g, "_");
-    const now = new Date();
-    const monthKey = `${now.getFullYear()}-${String(
-      now.getMonth() + 1
-    ).padStart(2, "0")}`;
+    const { key } = getCurrentCycle(card);
     try {
       await update(
-        ref(db, `users/${email}/cards/${cardId}/statements/${monthKey}`),
+        ref(db, `users/${email}/cards/${cardId}/statements/${key}`),
         {
           totalDue: form.totalDue,
           amountPaid: form.amountPaid,
@@ -132,15 +119,13 @@ const CardDetails = () => {
       );
       navigate("/cards", { state: { showSuccess: true } });
     } catch (error) {
-      if (typeof window !== "undefined" && window.showToast) {
-        window.showToast(error.message, "error");
-      } else {
-        alert(error.message);
-      }
+      showToast(error.message, "error");
     }
   };
 
   if (!card) return <LoadingSpinner />;
+
+  const { dueDate: currentDueDate } = getCurrentCycle(card);
 
   const breadcrumbItems = [
     { label: "Cards", link: "/cards" },
@@ -192,7 +177,11 @@ const CardDetails = () => {
           checked={form.billPaid}
           onChange={handleChange}
         />
-        <span>Mark as Bill Paid for Current Month</span>
+        <span>
+          {currentDueDate
+            ? `Mark bill due ${formatDueDate(currentDueDate)} as paid`
+            : "Mark current bill as paid"}
+        </span>
       </div>
       <div className="pt-6 flex flex-row gap-2">
         <Button

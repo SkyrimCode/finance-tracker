@@ -18,7 +18,6 @@ const columns = [
     flex: 1,
     align: "center",
     headerAlign: "center",
-    editable: true,
   },
   {
     field: "cumulativeIncome",
@@ -27,7 +26,6 @@ const columns = [
     flex: 1,
     align: "center",
     headerAlign: "center",
-    editable: true,
     valueFormatter: (value) => `₹${value?.toLocaleString() || 0}`,
   },
   {
@@ -124,7 +122,7 @@ export default function Account() {
   };
 
   useEffect(() => {
-    fetchRowsData(setRows, setIsLoading);
+    return fetchRowsData(setRows, setIsLoading);
   }, []);
 
   // Set default year to current year if available, else ''
@@ -186,7 +184,7 @@ export default function Account() {
         }}
         pageSizeOptions={[10, 12]}
         onRowClick={(params) => {
-          navigate(`/account/${params.id}`, { state: { row: params.row } });
+          navigate(`/account/${params.id}`);
         }}
         sx={{ cursor: "pointer" }}
       />

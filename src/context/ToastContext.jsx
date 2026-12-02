@@ -1,4 +1,10 @@
-import { createContext, useContext, useState } from "react";
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useMemo,
+  useState,
+} from "react";
 import { Snackbar, Alert } from "@mui/material";
 
 const ToastContext = createContext();
@@ -10,16 +16,23 @@ export const ToastProvider = ({ children }) => {
     severity: "success",
   });
 
-  const showToast = (message, severity = "success") => {
+  // Stable references: pages list showToast in effect dependencies, so a new
+  // function on every render would re-run their data loading.
+  const showToast = useCallback((message, severity = "success") => {
     setToast({ open: true, message, severity });
+  }, []);
+
+  // Only close: keep message and severity so the exit animation doesn't
+  // flash an empty green alert.
+  const hideToast = (_event, reason) => {
+    if (reason === "clickaway") return;
+    setToast((t) => ({ ...t, open: false }));
   };
 
-  const hideToast = () => {
-    setToast({ open: false, message: "", severity: "success" });
-  };
+  const value = useMemo(() => ({ showToast }), [showToast]);
 
   return (
-    <ToastContext.Provider value={{ showToast }}>
+    <ToastContext.Provider value={value}>
       {children}
 
       {/* Toast Component */}

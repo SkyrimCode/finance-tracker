@@ -48,8 +48,10 @@ import { useNavigate, useParams } from "react-router-dom";
 import { getDatabase, ref, get, update } from "firebase/database";
 import { getAuth } from "firebase/auth";
 import app from "../../firebase";
+import { useToast } from "../../context/ToastContext";
 
 const EditCard = () => {
+  const { showToast } = useToast();
   const { cardId } = useParams();
   const [form, setForm] = useState({
     bankName: "",
@@ -79,15 +81,11 @@ const EditCard = () => {
           setLoading(false);
         })
         .catch((error) => {
-          if (typeof window !== "undefined" && window.showToast) {
-            window.showToast(error.message, "error");
-          } else {
-            alert(error.message);
-          }
+          showToast(error.message, "error");
         });
     });
     return () => unsubscribe();
-  }, [cardId]);
+  }, [cardId, showToast]);
 
   const handleChange = (e) => {
     const { name, value } = e.target;
@@ -128,11 +126,7 @@ const EditCard = () => {
         navigate("/cards");
       })
       .catch((error) => {
-        if (typeof window !== "undefined" && window.showToast) {
-          window.showToast(error.message, "error");
-        } else {
-          alert(error.message);
-        }
+        showToast(error.message, "error");
       });
   };
 

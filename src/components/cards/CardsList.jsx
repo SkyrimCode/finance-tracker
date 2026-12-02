@@ -21,6 +21,7 @@ import csbLogo from "../../assets/bank-logos/csb.webp";
 import indusindLogo from "../../assets/bank-logos/indusind.webp";
 import fallbackLogo from "../../assets/bank-logos/default.webp";
 import { convertToInr } from "../../utils/genericUtils";
+import { getBillStatus } from "../../utils/cardUtils";
 import LoadingSpinner from "../custom/LoadingSpinner";
 import CustomBreadcrumbs from "../custom/Breadcrumbs";
 
@@ -42,52 +43,9 @@ const bankLogoMap = {
 };
 
 const Card = ({ card, navigate }) => {
-  const now = new Date();
-  const today = now.getDate();
-  const monthKey = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(
-    2,
-    "0"
-  )}`;
-  const statement = card.statements?.[monthKey] || {};
-  const bill = Number(statement.totalDue) || 0;
-  const paid = Number(statement.amountPaid) || 0;
-  const due = bill - paid;
   const logo = bankLogoMap[card.bankName] || fallbackLogo;
-  const dueDate = Number(card.dueDate);
-  let dueStatus = null;
-  let dueColor = "text-orange-400";
-
-  // Check if statement exists and has data
-  const hasStatementData =
-    statement.totalDue !== undefined ||
-    statement.amountPaid !== undefined ||
-    statement.billPaid !== undefined;
-
-  if (!hasStatementData) {
-    dueStatus = "No Bill Due";
-    dueColor = "text-gray-400 font-semibold";
-  } else if (bill === 0 && statement.billPaid) {
-    dueStatus = "Fully Paid";
-    dueColor = "text-green-600 font-semibold";
-  } else if (due <= 0 && bill > 0) {
-    dueStatus = "Fully Paid";
-    dueColor = "text-green-600 font-semibold";
-  } else if (!isNaN(dueDate)) {
-    const daysLeft = dueDate - today;
-    if (today >= dueDate) {
-      dueStatus = `Late by ${today - dueDate} days`;
-      dueColor = "text-red-700 font-semibold";
-    } else if (daysLeft < 5) {
-      dueStatus = `Due in ${daysLeft} days`;
-      dueColor = "text-red-500 font-semibold";
-    } else if (daysLeft > 10) {
-      dueStatus = `Due in ${daysLeft} days`;
-      dueColor = "text-yellow-500 font-semibold";
-    } else {
-      dueStatus = `Due in ${daysLeft} days`;
-      dueColor = "text-orange-400 font-semibold";
-    }
-  }
+  // Status follows the card's billing cycle, not the calendar month
+  const { bill, label: dueStatus, color: dueColor } = getBillStatus(card);
 
   return (
     <div
@@ -158,7 +116,7 @@ const CardsList = () => {
             setLoading(false);
           });
       } else {
-        showToast("User not authenticated", "error");
+        // Signed out (e.g. logout): Protected redirects to /login.
         setLoading(false);
       }
     });

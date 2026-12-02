@@ -29,8 +29,10 @@ import { useNavigate } from "react-router-dom";
 import { getDatabase, ref, push, set } from "firebase/database";
 import { getAuth } from "firebase/auth";
 import app from "../../firebase";
+import { useToast } from "../../context/ToastContext";
 
 const AddCard = () => {
+  const { showToast } = useToast();
   const [form, setForm] = useState({
     bankName: "",
     cardName: "",
@@ -97,11 +99,7 @@ const AddCard = () => {
         navigate("/cards");
       })
       .catch((error) => {
-        if (typeof window !== "undefined" && window.showToast) {
-          window.showToast(error.message, "error");
-        } else {
-          alert(error.message);
-        }
+        showToast(error.message, "error");
       });
   };
 

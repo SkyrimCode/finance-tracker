@@ -7,6 +7,7 @@ import { getAuth, onAuthStateChanged } from "firebase/auth";
 import app from "../../firebase";
 import { useToast } from "../../context/ToastContext";
 import { convertToInr } from "../../utils/genericUtils";
+import { getCurrentCycle } from "../../utils/cardUtils";
 import LoadingSpinner from "../custom/LoadingSpinner";
 
 const Cards = () => {
@@ -21,7 +22,7 @@ const Cards = () => {
     setLoading(true);
     const db = getDatabase(app);
     const auth = getAuth();
-    onAuthStateChanged(auth, (user) => {
+    const unsubscribe = onAuthStateChanged(auth, (user) => {
       if (user) {
         const email = user.email?.replace(/\./g, "_");
         const dbRef = ref(db, `users/${email}/cards`);
@@ -37,15 +38,12 @@ const Cards = () => {
 
               let yearSpend = 0;
               let monthSpend = 0;
-              const now = new Date();
-              const currentYear = now.getFullYear();
-              const monthKey = `${currentYear}-${String(
-                now.getMonth() + 1
-              ).padStart(2, "0")}`;
+              const currentYear = new Date().getFullYear();
 
               cardsArray.forEach((card) => {
-                // Current month calculations
-                const statement = card.statements?.[monthKey] || {};
+                // Current bill, following the card's billing cycle
+                const { key } = getCurrentCycle(card);
+                const statement = card.statements?.[key] || {};
                 const bill = Number(statement.totalDue) || 0;
                 monthSpend += bill;
 
@@ -72,10 +70,11 @@ const Cards = () => {
             setLoading(false);
           });
       } else {
-        showToast("User not authenticated", "error");
+        // Signed out (e.g. logout): Protected redirects to /login.
         setLoading(false);
       }
     });
+    return () => unsubscribe();
   }, [showToast]);
 
   if (loading) {

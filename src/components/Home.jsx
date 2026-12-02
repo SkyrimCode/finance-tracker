@@ -26,7 +26,7 @@ ChartJS.register(
 import { useEffect, useState } from "react";
 import { fetchRowsData } from "./utils/Fetcher";
 import LoadingSpinner from "./custom/LoadingSpinner";
-import { convertToInr } from "../utils/genericUtils";
+import { convertToInr, MONTH_NAMES } from "../utils/genericUtils";
 
 const getSortedMonthsForCurrentYear = (records) => {
   const currentYear = new Date().getFullYear();
@@ -155,26 +155,39 @@ const lineData = (rows) => {
   };
 };
 
+// Investment types as saved by the month form (CreateMonth.jsx)
+const INVESTMENT_TYPES = [
+  { value: "usStock", label: "US Stock", color: "rgb(255, 99, 132)" },
+  { value: "usBond", label: "US Bond", color: "rgb(255, 159, 64)" },
+  { value: "indStock", label: "Indian Stock", color: "rgb(75, 192, 192)" },
+  { value: "indBond", label: "Indian Bond", color: "rgb(53, 162, 235)" },
+  { value: "gold", label: "Gold", color: "rgb(255, 205, 86)" },
+  { value: "fixed", label: "Fixed", color: "rgb(153, 102, 255)" },
+  { value: "others", label: "Others", color: "rgb(201, 203, 207)" },
+];
+
 const stackedBarData = (rows) => {
+  const currentYear = new Date().getFullYear();
+  const yearRows = rows
+    .filter((r) => parseInt(r.monthYear?.split(" ")[1]) === currentYear)
+    .sort(
+      (a, b) =>
+        MONTH_NAMES.indexOf(a.monthYear.split(" ")[0]) -
+        MONTH_NAMES.indexOf(b.monthYear.split(" ")[0])
+    );
+
+  const amountFor = (row, type) =>
+    (Array.isArray(row.investment) ? row.investment : [])
+      .filter((item) => (item?.type || "others") === type)
+      .reduce((sum, item) => sum + (Number(item.amount) || 0), 0);
+
   return {
-    labels: getSortedMonthsForCurrentYear(rows),
-    datasets: [
-      {
-        label: "US Equity",
-        data: getSortedFieldForCurrentYear(rows, "income"),
-        backgroundColor: "rgb(255, 99, 132)",
-      },
-      {
-        label: "India Equity",
-        data: getSortedFieldForCurrentYear(rows, "income"),
-        backgroundColor: "rgb(75, 192, 192)",
-      },
-      {
-        label: "India Debt",
-        data: getSortedFieldForCurrentYear(rows, "income"),
-        backgroundColor: "rgb(53, 162, 235)",
-      },
-    ],
+    labels: yearRows.map((r) => r.monthYear.split(" ")[0]),
+    datasets: INVESTMENT_TYPES.map(({ value, label, color }) => ({
+      label,
+      data: yearRows.map((r) => amountFor(r, value)),
+      backgroundColor: color,
+    })).filter((ds) => ds.data.some((v) => v > 0)),
   };
 };
 
@@ -199,7 +212,7 @@ function Home() {
   const userName = user?.displayName?.split(" ")[0];
 
   useEffect(() => {
-    fetchRowsData(setRows, setIsLoading);
+    return fetchRowsData(setRows, setIsLoading);
   }, []);
 
   const netIncome = rows.reduce(
@@ -208,10 +221,6 @@ function Home() {
   );
   const netExpense = rows.reduce(
     (sum, item) => sum + (item.cumulativeExpense || 0),
-    0
-  );
-  const netInvestment = rows.reduce(
-    (sum, item) => sum + (item.cumulativeInvestment || 0),
     0
   );
 
@@ -243,7 +252,9 @@ function Home() {
       currentMonthRecord?.cumulativeInvestment
     : 0;
 
-  const netWorth = netIncome + netInvestment - netExpense;
+  // Everything earned minus everything spent. Investments are not subtracted:
+  // money invested is still part of net worth, just held as assets.
+  const netWorth = netIncome - netExpense;
 
   return loading ? (
     <LoadingSpinner />

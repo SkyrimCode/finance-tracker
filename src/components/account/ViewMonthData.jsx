@@ -1,9 +1,12 @@
 import CustomBreadcrumbs from "../custom/Breadcrumbs";
-import { useLocation } from "react-router-dom";
+import { useEffect, useState } from "react";
+import { useNavigate, useParams } from "react-router-dom";
 import { Button } from "@mui/material";
 import EditIcon from "@mui/icons-material/Edit";
-import { useNavigate } from "react-router-dom";
 import { useIsMobile } from "../custom/MobileView";
+import LoadingSpinner from "../custom/LoadingSpinner";
+import { fetchAccountRecord } from "../utils/Fetcher";
+import { useToast } from "../../context/ToastContext";
 
 function ListView({ label, field }) {
   let isExpense = label === "Expense";
@@ -101,17 +104,13 @@ function UpdateButton({ data, isMobile = false }) {
     <EditIcon
       fontSize="small"
       onClick={() =>
-        navigate(`/account/${data.id}/update`, {
-          state: data,
-        })
+        navigate(`/account/${data.id}/update`)
       }
     />
   ) : (
     <Button
       onClick={() =>
-        navigate(`/account/${data.id}/update`, {
-          state: data,
-        })
+        navigate(`/account/${data.id}/update`)
       }
       variant="contained"
       startIcon={<EditIcon fontSize="small" />}
@@ -141,9 +140,37 @@ function ViewMonthData() {
     { label: "Back to Overview", link: "/account" },
     { label: "View Data", link: "" },
   ];
-  const location = useLocation();
-  const data = location.state?.row; // Access the row data
+  const { id } = useParams();
+  const { showToast } = useToast();
+  const [data, setData] = useState(undefined); // undefined = loading
   const isMobile = useIsMobile();
+
+  // Always load from the database, so the page survives a refresh or a
+  // shared link instead of relying on router state.
+  useEffect(() => {
+    let active = true;
+    fetchAccountRecord(id)
+      .then((record) => active && setData(record))
+      .catch((error) => {
+        if (!active) return;
+        showToast(error.message, "error");
+        setData(null);
+      });
+    return () => {
+      active = false;
+    };
+  }, [id, showToast]);
+
+  if (data === undefined) return <LoadingSpinner />;
+  if (data === null) {
+    return (
+      <div className="flex flex-col gap-4">
+        <CustomBreadcrumbs items={breadcrumbItems} />
+        <p className="text-gray-500">This month record could not be found.</p>
+      </div>
+    );
+  }
+
   return (
     <div
       className="flex flex-col gap-4 pb-8"

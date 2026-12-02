@@ -14,9 +14,16 @@ import {
 import { getAuth } from "firebase/auth";
 import app from "../../firebase";
 import DeleteIcon from "@mui/icons-material/Delete";
-import { useNavigate, useLocation, useParams } from "react-router-dom";
+import { useNavigate, useParams } from "react-router-dom";
 import { useToast } from "../../context/ToastContext";
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import LoadingSpinner from "../custom/LoadingSpinner";
+import {
+  fetchAccountRecord,
+  fetchAccountRows,
+  userPath,
+} from "../utils/Fetcher";
+import { sumAmounts } from "../../utils/genericUtils";
 
 import { CustomSelect, MonthYearPicker } from "../custom/InputFields";
 import CustomBreadcrumbs from "../custom/Breadcrumbs";
@@ -34,7 +41,7 @@ const ChevronComponent = ({ isOpen, toggle }) => {
   );
 };
 
-const FormLayout = ({ form }) => {
+const FormLayout = ({ form, submitting }) => {
   const { values } = useFormState();
   const stockOptions = [
     { label: "US Stock", value: "usStock" },
@@ -46,7 +53,7 @@ const FormLayout = ({ form }) => {
     { label: "Others", value: "others" },
   ];
   const isUSInvestment = (index) => {
-    return values.investment[index].type.includes("us");
+    return Boolean(values.investment?.[index]?.type?.includes("us"));
   };
   const getSelectBoxOption = (val) => {
     switch (val) {
@@ -386,7 +393,7 @@ const FormLayout = ({ form }) => {
                           name={`${name}.type`}
                           options={stockOptions}
                           initialSelected={getSelectBoxOption(
-                            values.investment[index].type
+                            values.investment?.[index]?.type
                           )}
                         />
                       </div>
@@ -551,6 +558,7 @@ const FormLayout = ({ form }) => {
       <div className="flex justify-start pb-10 ml-2">
         <Button
           type="submit"
+          disabled={submitting}
           variant="contained"
           color="primary"
           className="mt-4"
@@ -562,244 +570,203 @@ const FormLayout = ({ form }) => {
   );
 };
 
+// Fields that are derived when loading and must not be written back
+const stripDerived = (record) => {
+  // eslint-disable-next-line no-unused-vars
+  const { id, ...rest } = record;
+  return rest;
+};
+
+// Drop rows the user left completely empty
+const filterValidRows = (arr = []) =>
+  (arr || []).filter(
+    (item) =>
+      (item.amount !== undefined && item.amount !== null && item.amount !== "") ||
+      (item.remarks && item.remarks.trim() !== "")
+  );
+
+const generateUniqueKey = (db) => push(ref(db, "dummy")).key;
+
+// Give every row an id (existing ids are kept)
+const assignUniqueIds = (db, arr = []) =>
+  arr.map((item) => ({ ...item, id: item.id || generateUniqueKey(db) }));
+
+const diffData = (previousData, currentData) => {
+  const keys = ["expense", "income", "investment"];
+  const result = {};
+
+  keys.forEach((key) => {
+    const prevArr = previousData?.[key] || [];
+    const currArr = currentData?.[key] || [];
+    const prevMap = new Map();
+    prevArr.forEach((item) => prevMap.set(item.remarks, item));
+
+    const diffs = [];
+    currArr.forEach((currItem) => {
+      if (prevMap.has(currItem.remarks)) {
+        const prevItem = prevMap.get(currItem.remarks);
+        if (prevItem.amount !== currItem.amount) {
+          diffs.push({
+            ...currItem,
+            prevAmount: prevItem.amount,
+            type: "UPDATED",
+          });
+        }
+        prevMap.delete(currItem.remarks);
+      } else {
+        diffs.push({ ...currItem, type: "CREATED" });
+      }
+    });
+    prevMap.forEach((deletedItem) =>
+      diffs.push({ ...deletedItem, type: "DELETED" })
+    );
+
+    result[key] = diffs;
+  });
+
+  return result;
+};
+
+const EMPTY_MONTH = {
+  income: [{ remarks: "", amount: undefined }],
+  expense: [{ remarks: "", amount: undefined }],
+};
+
 function CreateMonth() {
   const { showToast } = useToast();
   const navigate = useNavigate();
-  const location = useLocation();
   const { id } = useParams();
   const isUpdate = id != null;
+  // For an update, load the record from the database (not router state), so a
+  // refresh can't open an empty form that would overwrite the month on submit.
+  const [initialValues, setInitialValues] = useState(
+    isUpdate ? undefined : EMPTY_MONTH
+  );
+  const [loadError, setLoadError] = useState(null);
 
-  const onSubmit = (values) => {
+  useEffect(() => {
+    if (!isUpdate) return;
+    let active = true;
+    fetchAccountRecord(id)
+      .then((record) => {
+        if (!active) return;
+        if (record) setInitialValues(stripDerived(record));
+        else setLoadError("This month record could not be found.");
+      })
+      .catch((error) => active && setLoadError(error.message));
+    return () => {
+      active = false;
+    };
+  }, [id, isUpdate]);
+
+  const onSubmit = async (values) => {
     const db = getDatabase(app);
-    const auth = getAuth();
-    const user = auth.currentUser;
-    const el = user.email;
-    const email = el.replace(/\./g, "_");
+    const user = getAuth().currentUser;
+    if (!user) {
+      showToast("You are not signed in.", "error");
+      return;
+    }
+    const accountsPath = `${userPath(user)}/accounts`;
 
-    const getIncome = (record) => {
-      const totalIncome =
-        record.income?.reduce(
-          (sum, item) => sum + (Number(item.amount) || 0),
-          0
-        ) ?? 0;
-
-      return Number(totalIncome);
-    };
-
-    const getExpense = (record) => {
-      const totalExpense =
-        record.expense?.reduce(
-          (sum, item) => sum + (Number(item.amount) || 0),
-          0
-        ) ?? 0;
-      return Number(totalExpense);
-    };
-
-    const getInvestment = (record) => {
-      const totalInvestment =
-        record.investment?.reduce(
-          (sum, item) => sum + (Number(item.amount) || 0),
-          0
-        ) ?? 0;
-      return Number(totalInvestment);
-    };
-
-    const diffData = (
-      previousData,
-      currentData,
-      uniqueKey = "remarks",
-      amountKey = "amount"
-    ) => {
-      const keys = ["expense", "income"];
-      const result = {};
-
-      keys.forEach((key) => {
-        const prevArr = previousData[key] || [];
-        const currArr = currentData[key] || [];
-        const prevMap = new Map();
-        prevArr.forEach((item) => {
-          prevMap.set(item[uniqueKey], item);
-        });
-
-        const diffs = [];
-        currArr.forEach((currItem) => {
-          if (prevMap.has(currItem[uniqueKey])) {
-            const prevItem = prevMap.get(currItem[uniqueKey]);
-            if (prevItem[amountKey] !== currItem[amountKey]) {
-              diffs.push({
-                ...currItem,
-                prevAmount: prevItem[amountKey],
-                type: "UPDATED",
-              });
-            }
-            prevMap.delete(currItem[uniqueKey]);
-          } else {
-            diffs.push({
-              ...currItem,
-              type: "CREATED",
-            });
-          }
-        });
-
-        prevMap.forEach((deletedItem) => {
-          diffs.push({
-            ...deletedItem,
-            type: "DELETED",
-          });
-        });
-
-        result[key] = diffs;
-      });
-
-      return result;
-    };
-    if (user) {
-      // Helper to filter out empty rows
-      const filterValidRows = (arr = []) =>
-        (arr || []).filter(
-          (item) =>
-            (item.amount !== undefined &&
-              item.amount !== null &&
-              item.amount !== "") ||
-            (item.remarks && item.remarks.trim() !== "")
+    try {
+      // One record per month: block creating (or renaming to) a month that
+      // already exists.
+      const existing = await fetchAccountRows();
+      const duplicate = existing.find(
+        (row) => row.monthYear === values.monthYear && row.id !== id
+      );
+      if (duplicate) {
+        showToast(
+          `${values.monthYear} already exists. Open it from the list to edit it.`,
+          "error"
         );
+        return;
+      }
+
+      const income = assignUniqueIds(db, filterValidRows(values.income));
+      const expense = assignUniqueIds(db, filterValidRows(values.expense));
+      const investment = assignUniqueIds(
+        db,
+        filterValidRows(values.investment)
+      );
+
+      const data = {
+        ...stripDerived(values),
+        income,
+        expense,
+        investment,
+        // Older saves wrote an always-empty "investments" list; remove it.
+        investments: null,
+        cumulativeIncome: sumAmounts(income),
+        cumulativeExpense: sumAmounts(expense),
+        cumulativeInvestment: sumAmounts(investment),
+        timestamp: new Date().toISOString(),
+      };
+      const cleanData = Object.fromEntries(
+        Object.entries(data).map(([key, value]) => [
+          key,
+          value === undefined ? null : value,
+        ])
+      );
 
       if (isUpdate) {
-        const recordRef = ref(db, `users/${email}/accounts/${id}`);
-        const filteredIncome = filterValidRows(values.income);
-        const filteredExpense = filterValidRows(values.expense);
-        const filteredInvestments = filterValidRows(values.investments);
-        const data = {
-          ...values,
-          income: filteredIncome,
-          expense: filteredExpense,
-          investments: filteredInvestments,
-          cumulativeIncome: getIncome({ ...values, income: filteredIncome }),
-          cumulativeExpense: getExpense({
-            ...values,
-            expense: filteredExpense,
-          }),
-          cumulativeInvestment: getInvestment({
-            ...values,
-            investments: filteredInvestments,
-          }),
-          timestamp: new Date().toISOString(),
-        };
+        const recordRef = ref(db, `${accountsPath}/${id}`);
+        const previousData = (await get(recordRef)).val();
+        await update(recordRef, cleanData);
 
-        const cleanData = Object.fromEntries(
-          Object.entries(data).map(([key, value]) => [
-            key,
-            value === undefined ? null : value,
-          ])
-        );
-
-        get(recordRef)
-          .then((snapshot) => {
-            const previousData = snapshot.val();
-            return update(recordRef, cleanData)
-              .then(() => {
-                const archiveRef = child(
-                  recordRef.ref.parent,
-                  "accountHistory"
-                );
-                const dateKey = new Date()
-                  .toLocaleString("en-GB", {
-                    day: "2-digit",
-                    month: "short",
-                    year: "numeric",
-                    hour: "2-digit",
-                    minute: "2-digit",
-                    second: "2-digit",
-                    hour12: false,
-                  })
-                  .replace(",", "");
-                const newArchiveRef = child(archiveRef, dateKey);
-                return set(
-                  newArchiveRef,
-                  diffData(previousData, cleanData)
-                ).catch((error) => {
-                  showToast(error.message, "error");
-                });
-              })
-              .catch((error) => {
-                showToast(error.message, "error");
-              });
+        const dateKey = new Date()
+          .toLocaleString("en-GB", {
+            day: "2-digit",
+            month: "short",
+            year: "numeric",
+            hour: "2-digit",
+            minute: "2-digit",
+            second: "2-digit",
+            hour12: false,
           })
-          .then(() => {
-            showToast("Success! Data updated.");
-            navigate(`/account/${id}`, { state: { row: cleanData } });
-          })
-          .catch((error) => {
-            showToast(error.message, "error");
-          });
-      } else {
-        const generateUniqueKey = () => push(ref(db, "dummy")).key;
-
-        function assignUniqueIds(arr = []) {
-          return arr.map((item) => ({
-            ...item,
-            id: generateUniqueKey(),
-          }));
+          .replace(",", "");
+        try {
+          await set(
+            child(ref(db, `${accountsPath}/accountHistory`), dateKey),
+            diffData(previousData, cleanData)
+          );
+        } catch (error) {
+          // The month is saved; only the change log failed.
+          showToast(`Saved, but history not recorded: ${error.message}`, "warning");
         }
 
-        const filteredIncome = filterValidRows(values.income);
-        const filteredExpense = filterValidRows(values.expense);
-        const filteredInvestments = filterValidRows(values.investments);
-        const updatedIncome = assignUniqueIds(filteredIncome);
-        const updatedExpenses = assignUniqueIds(filteredExpense);
-        const updatedInvestments = assignUniqueIds(filteredInvestments);
-        const data = {
-          ...values,
-          income: updatedIncome,
-          expense: updatedExpenses,
-          investments: updatedInvestments,
-          cumulativeIncome: getIncome({ ...values, income: updatedIncome }),
-          cumulativeExpense: getExpense({
-            ...values,
-            expense: updatedExpenses,
-          }),
-          cumulativeInvestment: getInvestment({
-            ...values,
-            investments: updatedInvestments,
-          }),
-          timestamp: new Date().toISOString(),
-        };
-        const expenseRef = push(ref(db, `users/${email}/accounts`));
-
-        set(expenseRef, data)
-          .then(() => {
-            showToast("Success! Data saved.");
-            navigate("/account");
-          })
-          .catch((error) => {
-            showToast(error.message, "error");
-          });
+        showToast("Success! Data updated.");
+        navigate(`/account/${id}`);
+      } else {
+        await set(push(ref(db, accountsPath)), cleanData);
+        showToast("Success! Data saved.");
+        navigate("/account");
       }
-    } else {
-      console.log("User not authenticated");
+    } catch (error) {
+      showToast(error.message, "error");
     }
   };
 
-  const initialValues = location.state
-    ? location.state
-    : {
-        income: [{ remarks: "", amount: undefined }],
-        expense: [{ remarks: "", amount: undefined }],
-      };
   const breadcrumbItems = isUpdate
     ? [
         { label: "Back to Overview", link: "/account" },
-        {
-          label: "View Data",
-          link: `/account/${id}`,
-          data: { state: { row: initialValues } },
-        },
+        { label: "View Data", link: `/account/${id}` },
         { label: "Update", link: "" },
       ]
     : [
         { label: "Back to Overview", link: "/account" },
         { label: "Create New", link: "" },
       ];
+
+  if (loadError) {
+    return (
+      <div className="flex flex-col gap-4">
+        <CustomBreadcrumbs items={breadcrumbItems} />
+        <p className="text-gray-500">{loadError}</p>
+      </div>
+    );
+  }
+  if (!initialValues) return <LoadingSpinner />;
 
   return (
     <div className="flex flex-col">
@@ -820,9 +787,13 @@ function CreateMonth() {
         mutators={{ ...arrayMutators }}
         initialValues={initialValues}
         onSubmit={onSubmit}
-        render={({ handleSubmit, pristine, form }) => (
+        render={({ handleSubmit, pristine, form, submitting }) => (
           <form onSubmit={handleSubmit}>
-            <FormLayout pristine={pristine} form={form} />
+            <FormLayout
+              pristine={pristine}
+              form={form}
+              submitting={submitting}
+            />
           </form>
         )}
       />

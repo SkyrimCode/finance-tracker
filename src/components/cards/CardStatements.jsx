@@ -4,11 +4,13 @@ import { useParams } from "react-router-dom";
 import { getDatabase, ref, get } from "firebase/database";
 import { getAuth, onAuthStateChanged } from "firebase/auth";
 import app from "../../firebase";
+import { useToast } from "../../context/ToastContext";
 import { DataGrid } from "@mui/x-data-grid";
 import { FormControl, InputLabel, Select, MenuItem } from "@mui/material";
 import LoadingSpinner from "../custom/LoadingSpinner";
 
 const CardStatements = () => {
+  const { showToast } = useToast();
   const { cardId } = useParams();
   const [statements, setStatements] = useState([]);
   const [selectedYear, setSelectedYear] = useState("All");
@@ -122,17 +124,13 @@ const CardStatements = () => {
           setLoading(false);
         })
         .catch((error) => {
-          if (typeof window !== "undefined" && window.showToast) {
-            window.showToast(error.message, "error");
-          } else {
-            alert(error.message);
-          }
+          showToast(error.message, "error");
           setLoading(false);
         });
     });
 
     return () => unsubscribe();
-  }, [cardId]);
+  }, [cardId, showToast]);
 
   const breadcrumbItems = [
     { label: "Cards", link: "/cards" },
@@ -152,7 +150,7 @@ const CardStatements = () => {
   const columns = [
     {
       field: "month",
-      headerName: "Month",
+      headerName: "Due Month",
       flex: 1,
       align: "center",
       headerAlign: "center",

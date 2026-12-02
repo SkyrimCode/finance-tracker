@@ -95,7 +95,6 @@ const Sidebar = ({ sidebarOpen, setSidebarOpen }) => {
   const handleLogout = async () => {
     try {
       await signOut(auth);
-      localStorage.removeItem("token");
       localStorage.removeItem("user");
       navigate("/login");
     } catch (error) {
