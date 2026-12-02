@@ -1,205 +1,232 @@
 import { useEffect, useState } from "react";
-import LoadingSpinner from "../custom/LoadingSpinner";
-import { Button, Checkbox, TextField, IconButton } from "@mui/material";
-import EditIcon from "@mui/icons-material/Edit";
-import CustomBreadcrumbs from "../custom/Breadcrumbs";
-import { useParams, useNavigate } from "react-router-dom";
-import { getDatabase, ref, get, update } from "firebase/database";
-import { getAuth } from "firebase/auth";
-import app from "../../firebase";
-import { userPath } from "../utils/Fetcher";
+import { Link as RouterLink, useNavigate, useParams } from "react-router-dom";
+import {
+  Box,
+  Button,
+  Card,
+  CardContent,
+  CardHeader,
+  Divider,
+  FormControlLabel,
+  Grid,
+  InputAdornment,
+  Stack,
+  Switch,
+  TextField,
+  Typography,
+} from "@mui/material";
+import EditOutlinedIcon from "@mui/icons-material/EditOutlined";
+import HistoryIcon from "@mui/icons-material/History";
+import SearchOffIcon from "@mui/icons-material/SearchOff";
+import PageHeader from "../ui/PageHeader";
+import EmptyState from "../ui/EmptyState";
+import { PageSkeleton } from "../ui/Loading";
+import CardTile from "./CardTile";
+import { fetchCard, saveStatement } from "../utils/Fetcher";
 import { useToast } from "../../context/ToastContext";
-import { formatDueDate, getCurrentCycle } from "../../utils/cardUtils";
+import { formatDueDate, getBillStatus } from "../../utils/cardUtils";
+
+const Fact = ({ label, value }) => (
+  <Box>
+    <Typography variant="caption" color="text.secondary" display="block">
+      {label}
+    </Typography>
+    <Typography variant="body2" sx={{ fontWeight: 600 }}>
+      {value}
+    </Typography>
+  </Box>
+);
+
+const ordinal = (n) => {
+  const num = Number(n);
+  if (!num) return "—";
+  const s = ["th", "st", "nd", "rd"];
+  const v = num % 100;
+  return `${num}${s[(v - 20) % 10] || s[v] || s[0]}`;
+};
 
 const CardDetails = () => {
   const { cardId } = useParams();
-  const [card, setCard] = useState(null);
-  const [form, setForm] = useState({
-    cardName: "",
-    bankName: "",
-    statementDate: "",
-    dueDate: "",
-    totalDue: "",
-    amountPaid: "",
-    billPaid: false,
-  });
   const navigate = useNavigate();
   const { showToast } = useToast();
+  const [card, setCard] = useState(undefined); // undefined = loading
+  const [form, setForm] = useState({ totalDue: "", amountPaid: "", billPaid: false });
+  const [saving, setSaving] = useState(false);
 
   useEffect(() => {
-    const db = getDatabase(app);
-    const auth = getAuth();
-    const unsubscribe = auth.onAuthStateChanged(async (user) => {
-      if (!user) return;
-
-      const cardSnap = await get(ref(db, `${userPath(user)}/cards/${cardId}`));
-      const cardData = cardSnap.val() || {};
-      setCard(cardData);
-
-      // Only read the current bill here; it's written on Save. (Creating an
-      // empty one on view made the list show "Due in X days" for ₹0.)
-      const { key } = getCurrentCycle(cardData);
-      const statement = cardData.statements?.[key] || {};
-      setForm({
-        cardName: cardData.cardName || "",
-        bankName: cardData.bankName || "",
-        statementDate: cardData.statementDate || "",
-        dueDate: cardData.dueDate || "",
-        totalDue: statement.totalDue || "",
-        amountPaid: statement.amountPaid || "",
-        billPaid: statement.billPaid || false,
+    let active = true;
+    fetchCard(cardId)
+      .then((data) => {
+        if (!active) return;
+        setCard(data);
+        if (!data) return;
+        // Only read the current bill here; it's written on Save. (Creating an
+        // empty one on view made the list show "Due in X days" for ₹0.)
+        const { statement } = getBillStatus(data);
+        setForm({
+          totalDue: statement.totalDue ?? "",
+          amountPaid: statement.amountPaid ?? "",
+          billPaid: Boolean(statement.billPaid),
+        });
+      })
+      .catch((error) => {
+        if (!active) return;
+        showToast(error.message, "error");
+        setCard(null);
       });
-    });
-    return () => unsubscribe();
-  }, [cardId]);
+    return () => {
+      active = false;
+    };
+  }, [cardId, showToast]);
 
-  const handleChange = (e) => {
-    const { name, value, checked } = e.target;
-    if (name === "billPaid") {
-      if (checked) {
-        setForm((prev) => ({
-          ...prev,
-          billPaid: true,
-          amountPaid: prev.totalDue,
-        }));
-      } else {
-        setForm((prev) => ({
-          ...prev,
-          billPaid: false,
-          amountPaid: "",
-        }));
-      }
-    } else if (name === "totalDue") {
-      setForm((prev) => {
-        const newTotalDue = value;
-        const autoPaid = prev.amountPaid === newTotalDue;
-        return {
-          ...prev,
-          totalDue: newTotalDue,
-          amountPaid: prev.billPaid ? newTotalDue : prev.amountPaid,
-          billPaid: autoPaid ? true : prev.billPaid,
-        };
-      });
-    } else if (name === "amountPaid") {
-      setForm((prev) => {
-        const newAmountPaid = value;
-        const autoPaid = newAmountPaid === prev.totalDue;
-        return {
-          ...prev,
-          amountPaid: newAmountPaid,
-          billPaid: autoPaid ? true : prev.billPaid,
-        };
-      });
-    } else {
-      setForm((prev) => ({
-        ...prev,
-        [name]: value,
-      }));
-    }
-  };
+  if (card === undefined) return <PageSkeleton tiles={0} />;
+  if (card === null) {
+    return (
+      <>
+        <PageHeader title="Card not found" crumbs={[{ label: "Cards", to: "/cards" }, { label: "Not found" }]} />
+        <Card>
+          <EmptyState
+            icon={<SearchOffIcon />}
+            title="This card doesn't exist"
+            action={
+              <Button component={RouterLink} to="/cards" variant="outlined">
+                Back to cards
+              </Button>
+            }
+          />
+        </Card>
+      </>
+    );
+  }
 
-  const handleEdit = () => navigate(`/cards/${cardId}/edit`);
+  const status = getBillStatus(card);
 
-  const handleSave = async () => {
-    const db = getDatabase(app);
-    const auth = getAuth();
-    const user = auth.currentUser;
-    if (!user) return;
-    const { key } = getCurrentCycle(card);
+  const setTotal = (value) =>
+    setForm((prev) => ({
+      ...prev,
+      totalDue: value,
+      amountPaid: prev.billPaid ? value : prev.amountPaid,
+      billPaid: prev.billPaid || (value !== "" && prev.amountPaid === value),
+    }));
+  const setPaid = (value) =>
+    setForm((prev) => ({
+      ...prev,
+      amountPaid: value,
+      billPaid: prev.billPaid || (value !== "" && value === prev.totalDue),
+    }));
+  const setFullyPaid = (checked) =>
+    setForm((prev) => ({ ...prev, billPaid: checked, amountPaid: checked ? prev.totalDue : "" }));
+
+  const handleSave = async (e) => {
+    e.preventDefault();
+    setSaving(true);
     try {
-      await update(
-        ref(db, `${userPath(user)}/cards/${cardId}/statements/${key}`),
-        {
-          totalDue: form.totalDue,
-          amountPaid: form.amountPaid,
-          billPaid: form.billPaid,
-          updatedAt: new Date().toISOString(),
-        }
-      );
-      navigate("/cards", { state: { showSuccess: true } });
+      await saveStatement(cardId, status.key, form);
+      showToast("Bill saved");
+      navigate("/cards");
     } catch (error) {
       showToast(error.message, "error");
+      setSaving(false);
     }
   };
 
-  if (!card) return <LoadingSpinner />;
+  // Preview the tile with what's typed so far
+  const preview = getBillStatus({
+    ...card,
+    statements: { ...card.statements, [status.key]: { ...status.statement, ...form } },
+  });
 
-  const { dueDate: currentDueDate } = getCurrentCycle(card);
-
-  const breadcrumbItems = [
-    { label: "Cards", link: "/cards" },
-    { label: "All Cards", link: "/cards/list" },
-    { label: card.cardName || "Card Details", link: "" },
-  ];
   return (
-    <div className="p-4">
-      <div className="mb-6">
-        <CustomBreadcrumbs items={breadcrumbItems} />
-      </div>
-      <div className="flex items-center mb-4">
-        <h2 className="font-bold text-lg mr-2">
-          {form.cardName} ({form.bankName})
-        </h2>
-        <span className="text-gray-500 mr-2">
-          Statement: {form.statementDate} | Due: {form.dueDate}
-        </span>
-        <IconButton
-          size="small"
-          onClick={handleEdit}
-          aria-label="Edit Card Info"
-        >
-          <EditIcon fontSize="small" />
-        </IconButton>
-      </div>
-      <TextField
-        label="Total Due"
-        name="totalDue"
-        type="number"
-        value={form.totalDue}
-        onChange={handleChange}
-        fullWidth
-        margin="normal"
+    <>
+      <PageHeader
+        title={card.cardName || card.bankName}
+        subtitle={card.bankName}
+        crumbs={[{ label: "Cards", to: "/cards" }, { label: card.cardName || "Card" }]}
+        actions={
+          <>
+            <Button component={RouterLink} to={`/cards/${cardId}/statements`} startIcon={<HistoryIcon />}>
+              Past bills
+            </Button>
+            <Button
+              component={RouterLink}
+              to={`/cards/${cardId}/edit`}
+              variant="outlined"
+              startIcon={<EditOutlinedIcon />}
+            >
+              Edit card
+            </Button>
+          </>
+        }
       />
-      <TextField
-        label="Amount Paid"
-        name="amountPaid"
-        type="number"
-        value={form.amountPaid}
-        onChange={handleChange}
-        fullWidth
-        margin="normal"
-        disabled={form.billPaid}
-      />
-      <div className="flex items-center mt-2">
-        <Checkbox
-          name="billPaid"
-          checked={form.billPaid}
-          onChange={handleChange}
-        />
-        <span>
-          {currentDueDate
-            ? `Mark bill due ${formatDueDate(currentDueDate)} as paid`
-            : "Mark current bill as paid"}
-        </span>
-      </div>
-      <div className="pt-6 flex flex-row gap-2">
-        <Button
-          variant="contained"
-          color="primary"
-          onClick={handleSave}
-          className="mt-4"
-        >
-          Save
-        </Button>
-        <Button
-          variant="text"
-          onClick={() => navigate(`/cards/${cardId}/statements`)}
-          className="mt-2 ml-2"
-        >
-          View Card Details
-        </Button>
-      </div>
-    </div>
+
+      <Grid container spacing={3}>
+        <Grid size={{ xs: 12, md: 5 }}>
+          <Box sx={{ maxWidth: 420 }}>
+            <CardTile card={card} status={preview} />
+          </Box>
+          <Stack direction="row" spacing={4} sx={{ mt: 2.5, px: 0.5 }}>
+            <Fact label="Statement day" value={ordinal(card.statementDate)} />
+            <Fact label="Due day" value={ordinal(card.dueDate)} />
+          </Stack>
+        </Grid>
+
+        <Grid size={{ xs: 12, md: 7 }}>
+          <Card component="form" onSubmit={handleSave}>
+            <CardHeader
+              title="Current bill"
+              subheader={
+                status.dueDate
+                  ? `Statement of ${formatDueDate(status.statementDate)}, due ${formatDueDate(status.dueDate)}`
+                  : "Set the statement and due days to follow billing cycles."
+              }
+              slotProps={{ title: { variant: "h6", component: "h2" } }}
+            />
+            <Divider />
+            <CardContent>
+              <Stack spacing={2.5}>
+                <TextField
+                  label="Total due"
+                  type="number"
+                  value={form.totalDue}
+                  onChange={(e) => setTotal(e.target.value)}
+                  onWheel={(e) => e.target.blur()}
+                  slotProps={{
+                    input: { startAdornment: <InputAdornment position="start">₹</InputAdornment> },
+                    htmlInput: { min: 0, step: "0.01", inputMode: "decimal" },
+                  }}
+                />
+                <TextField
+                  label="Amount paid"
+                  type="number"
+                  value={form.amountPaid}
+                  onChange={(e) => setPaid(e.target.value)}
+                  onWheel={(e) => e.target.blur()}
+                  disabled={form.billPaid}
+                  slotProps={{
+                    input: { startAdornment: <InputAdornment position="start">₹</InputAdornment> },
+                    htmlInput: { min: 0, step: "0.01", inputMode: "decimal" },
+                  }}
+                />
+                <FormControlLabel
+                  control={
+                    <Switch checked={form.billPaid} onChange={(e) => setFullyPaid(e.target.checked)} />
+                  }
+                  label="Paid in full"
+                />
+                <Stack direction="row" spacing={1} sx={{ justifyContent: "flex-end" }}>
+                  <Button component={RouterLink} to="/cards" color="inherit">
+                    Cancel
+                  </Button>
+                  <Button type="submit" variant="contained" disabled={saving}>
+                    {saving ? "Saving…" : "Save bill"}
+                  </Button>
+                </Stack>
+              </Stack>
+            </CardContent>
+          </Card>
+        </Grid>
+      </Grid>
+    </>
   );
 };
 

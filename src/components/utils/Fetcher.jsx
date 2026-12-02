@@ -181,3 +181,54 @@ export async function saveMonth(values, originalMonthKey = null) {
   await update(ref(db), updates);
   return { monthKey, count: kept.size };
 }
+
+// ---- Cards ---------------------------------------------------------------
+
+const cardsPath = (user) => `${userPath(user)}/cards`;
+
+// All cards as [{ id, ...card }]
+export const fetchCards = async () => {
+  const user = await requireUser();
+  const data = (await get(ref(db, cardsPath(user)))).val() || {};
+  return Object.entries(data).map(([id, card]) => ({ id, ...card }));
+};
+
+// One card, or null if it doesn't exist
+export const fetchCard = async (cardId) => {
+  const user = await requireUser();
+  const card = (await get(ref(db, `${cardsPath(user)}/${cardId}`))).val();
+  return card ? { id: cardId, ...card } : null;
+};
+
+const cardFields = ({ bankName, cardName, statementDate, dueDate }) => ({
+  bankName,
+  cardName: String(cardName || "").trim(),
+  statementDate: Number(statementDate),
+  dueDate: Number(dueDate),
+});
+
+export const addCard = async (form) => {
+  const user = await requireUser();
+  const cardRef = push(ref(db, cardsPath(user)));
+  await update(cardRef, { ...cardFields(form), createdAt: new Date().toISOString() });
+  return cardRef.key;
+};
+
+export const updateCard = async (cardId, form) => {
+  const user = await requireUser();
+  await update(ref(db, `${cardsPath(user)}/${cardId}`), {
+    ...cardFields(form),
+    updatedAt: new Date().toISOString(),
+  });
+};
+
+// Save the bill of one cycle (key = due month, "YYYY-MM")
+export const saveStatement = async (cardId, key, { totalDue, amountPaid, billPaid }) => {
+  const user = await requireUser();
+  await update(ref(db, `${cardsPath(user)}/${cardId}/statements/${key}`), {
+    totalDue,
+    amountPaid,
+    billPaid,
+    updatedAt: new Date().toISOString(),
+  });
+};

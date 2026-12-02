@@ -1,303 +1,160 @@
-import { useEffect, useState } from "react";
-import CustomBreadcrumbs from "../custom/Breadcrumbs";
-import { useParams } from "react-router-dom";
-import { getDatabase, ref, get } from "firebase/database";
-import { getAuth, onAuthStateChanged } from "firebase/auth";
-import app from "../../firebase";
-import { userPath } from "../utils/Fetcher";
+import { useEffect, useMemo, useState } from "react";
+import { Link as RouterLink, useParams } from "react-router-dom";
+import {
+  Button,
+  Card,
+  Chip,
+  Grid,
+  Stack,
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableRow,
+} from "@mui/material";
+import HistoryIcon from "@mui/icons-material/History";
+import PageHeader from "../ui/PageHeader";
+import EmptyState from "../ui/EmptyState";
+import StatTile from "../ui/StatTile";
+import Money from "../ui/Money";
+import { PageSkeleton } from "../ui/Loading";
+import { fetchCard } from "../utils/Fetcher";
 import { useToast } from "../../context/ToastContext";
-import { DataGrid } from "@mui/x-data-grid";
-import { FormControl, InputLabel, Select, MenuItem } from "@mui/material";
-import LoadingSpinner from "../custom/LoadingSpinner";
+import { convertToInr, monthShortLabel } from "../../utils/genericUtils";
+
+const ALL = "all";
+
+const statusOf = (s) => {
+  const bill = Number(s.totalDue) || 0;
+  const paid = Number(s.amountPaid) || 0;
+  if (!bill) return { label: "No bill", color: "default", variant: "outlined" };
+  if (s.billPaid || paid >= bill) return { label: "Paid", color: "success", variant: "filled" };
+  if (paid > 0) return { label: "Part paid", color: "warning", variant: "filled" };
+  return { label: "Unpaid", color: "error", variant: "outlined" };
+};
 
 const CardStatements = () => {
-  const { showToast } = useToast();
   const { cardId } = useParams();
-  const [statements, setStatements] = useState([]);
-  const [selectedYear, setSelectedYear] = useState("All");
-  const [currentYearTotal, setCurrentYearTotal] = useState(0);
-  const [loading, setLoading] = useState(true);
+  const { showToast } = useToast();
+  const [card, setCard] = useState(undefined);
+  const [picked, setPicked] = useState(null);
 
   useEffect(() => {
-    setLoading(true);
-    const db = getDatabase(app);
-    const auth = getAuth();
-
-    const unsubscribe = onAuthStateChanged(auth, (user) => {
-      if (!user) {
-        setLoading(false);
-        return;
-      }
-
-
-      Promise.all([
-        get(ref(db, `${userPath(user)}/cards/${cardId}/statements`)),
-        get(ref(db, `${userPath(user)}/cards/${cardId}`)),
-      ])
-        .then(([statementsSnap, cardSnap]) => {
-          const statementsData = statementsSnap.val() || {};
-          const statementsList = Object.entries(statementsData).map(
-            ([monthKey, record]) => {
-              const [year, monthNum] = monthKey.split("-");
-              const monthNames = [
-                "January",
-                "February",
-                "March",
-                "April",
-                "May",
-                "June",
-                "July",
-                "August",
-                "September",
-                "October",
-                "November",
-                "December",
-              ];
-              const monthName = monthNames[parseInt(monthNum, 10) - 1];
-              return {
-                month: `${monthName} ${year}`,
-                sortKey: monthKey,
-                ...record,
-              };
-            }
-          );
-
-          const cardData = cardSnap.val() || {};
-          const now = new Date();
-          const currentMonth = now.toLocaleString("default", {
-            month: "long",
-            year: "numeric",
-          });
-          const alreadyPresent = statementsList.some(
-            (s) => s.month === currentMonth
-          );
-          if (!alreadyPresent && cardData.totalDue !== undefined) {
-            statementsList.push({
-              month: currentMonth,
-              totalDue: cardData.totalDue || 0,
-              amountPaid: cardData.amountPaid || 0,
-              billPaid: cardData.billPaid || false,
-            });
-          }
-          statementsList.sort((a, b) => {
-            function getYearMonth(obj) {
-              if (obj.sortKey) {
-                const [year, month] = obj.sortKey.split("-").map(Number);
-                return { year, month };
-              }
-              const [monthName, yearStr] = obj.month.split(" ");
-              const monthNames = [
-                "January",
-                "February",
-                "March",
-                "April",
-                "May",
-                "June",
-                "July",
-                "August",
-                "September",
-                "October",
-                "November",
-                "December",
-              ];
-              const month = monthNames.indexOf(monthName) + 1;
-              const year = Number(yearStr);
-              return { year, month };
-            }
-            const aDate = getYearMonth(a);
-            const bDate = getYearMonth(b);
-            if (aDate.year !== bDate.year) return aDate.year - bDate.year;
-            return aDate.month - bDate.month;
-          });
-          setStatements(statementsList);
-
-          // Calculate current year total
-          const currentYear = new Date().getFullYear();
-          const yearTotal = statementsList
-            .filter((s) => {
-              if (s.sortKey)
-                return s.sortKey.startsWith(currentYear.toString());
-              return s.month.endsWith(currentYear.toString());
-            })
-            .reduce((sum, s) => sum + (Number(s.totalDue) || 0), 0);
-          setCurrentYearTotal(yearTotal);
-          setLoading(false);
-        })
-        .catch((error) => {
-          showToast(error.message, "error");
-          setLoading(false);
-        });
-    });
-
-    return () => unsubscribe();
+    let active = true;
+    fetchCard(cardId)
+      .then((data) => active && setCard(data))
+      .catch((error) => {
+        if (!active) return;
+        showToast(error.message, "error");
+        setCard(null);
+      });
+    return () => {
+      active = false;
+    };
   }, [cardId, showToast]);
 
-  const breadcrumbItems = [
-    { label: "Cards", link: "/cards" },
-    { label: "All Cards", link: "/cards/list" },
-    { label: "Old Statements", link: "" },
+  // Newest bill first; key is the month the bill was due ("YYYY-MM")
+  const statements = useMemo(
+    () =>
+      Object.entries(card?.statements || {})
+        .filter(([key]) => /^\d{4}-\d{2}$/.test(key))
+        .map(([key, s]) => ({ key, ...s }))
+        .sort((a, b) => b.key.localeCompare(a.key)),
+    [card]
+  );
+  const years = useMemo(
+    () => [...new Set(statements.map((s) => s.key.slice(0, 4)))].sort((a, b) => b - a),
+    [statements]
+  );
+
+  if (card === undefined) return <PageSkeleton tiles={2} />;
+
+  const name = card?.cardName || "Card";
+  const crumbs = [
+    { label: "Cards", to: "/cards" },
+    { label: name, to: `/cards/${cardId}` },
+    { label: "Past bills" },
   ];
-
-  if (loading) {
-    return (
-      <div className="flex justify-center items-center min-h-[300px]">
-        <LoadingSpinner />
-      </div>
-    );
-  }
-
-  // DataGrid columns
-  const columns = [
-    {
-      field: "month",
-      headerName: "Due Month",
-      flex: 1,
-      align: "center",
-      headerAlign: "center",
-    },
-    {
-      field: "totalDue",
-      headerName: "Total Due",
-      flex: 1,
-      align: "center",
-      headerAlign: "center",
-      valueFormatter: (value) => `₹${Number(value).toLocaleString()}`,
-    },
-    {
-      field: "amountPaid",
-      headerName: "Amount Paid",
-      flex: 1,
-      align: "center",
-      headerAlign: "center",
-      valueFormatter: (value) => `₹${Number(value).toLocaleString()}`,
-    },
-    {
-      field: "billPaid",
-      headerName: "Bill Paid",
-      flex: 1,
-      align: "center",
-      headerAlign: "center",
-    },
-  ];
-
-  const years = Array.from(
-    new Set(
-      statements.map((s) => {
-        if (s.sortKey) return s.sortKey.split("-")[0];
-        const parts = s.month.split(" ");
-        return parts[1];
-      })
-    )
-  ).sort();
-
-  const filteredStatements =
-    selectedYear === "All"
-      ? statements
-      : statements.filter((s) => {
-          if (s.sortKey) return s.sortKey.startsWith(selectedYear);
-          return s.month.endsWith(selectedYear);
-        });
-  const rows = filteredStatements.map((s, idx) => ({
-    id: idx,
-    ...s,
-    totalDue: s.totalDue === undefined || s.totalDue === null ? 0 : s.totalDue,
-    amountPaid:
-      s.amountPaid === undefined || s.amountPaid === null ? 0 : s.amountPaid,
-    billPaid: s.billPaid ? "Yes" : "No",
-  }));
+  const year = picked ?? years[0] ?? ALL;
+  const shown = statements.filter((s) => year === ALL || s.key.startsWith(year));
+  const billed = shown.reduce((sum, s) => sum + (Number(s.totalDue) || 0), 0);
+  const paid = shown.reduce((sum, s) => sum + (Number(s.amountPaid) || 0), 0);
 
   return (
-    <div className="p-2">
-      <div className="mb-6">
-        <CustomBreadcrumbs items={breadcrumbItems} />
-      </div>
-      <h2 className="mb-2 font-bold text-lg">Statements</h2>
-      <div className="mb-4 text-sm text-gray-500">
-        View your previous card statements
-      </div>
+    <>
+      <PageHeader title="Past bills" subtitle={card ? `${name} · ${card.bankName}` : undefined} crumbs={crumbs} />
 
-      {/* Current Year Total Card */}
-      <div className="mb-6 bg-gradient-to-r from-emerald-500 via-teal-500 to-cyan-500 rounded-xl shadow-lg p-6">
-        <div className="flex items-center justify-between">
-          <div className="flex-1">
-            <div className="flex items-center gap-2 mb-2">
-              <svg
-                className="w-5 h-5 text-white/90"
-                fill="none"
-                stroke="currentColor"
-                viewBox="0 0 24 24"
-              >
-                <path
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  strokeWidth={2}
-                  d="M9 8h6m-5 0a3 3 0 110 6H9l3 3m-3-6h6m6 1a9 9 0 11-18 0 9 9 0 0118 0z"
-                />
-              </svg>
-              <span className="text-white/80 text-xs font-medium uppercase tracking-wide">
-                Total Spending {new Date().getFullYear()}
-              </span>
-            </div>
-            <h3 className="text-4xl font-extrabold text-white mb-1">
-              ₹{currentYearTotal.toLocaleString()}
-            </h3>
-            <p className="text-white/70 text-xs">
-              Across all statements this year
-            </p>
-          </div>
-          <div className="hidden sm:block">
-            <div className="bg-white/10 backdrop-blur-md rounded-2xl p-4 border border-white/20">
-              <svg
-                className="w-10 h-10 text-white"
-                fill="none"
-                stroke="currentColor"
-                viewBox="0 0 24 24"
-              >
-                <path
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  strokeWidth={2}
-                  d="M3 10h18M7 15h1m4 0h1m-7 4h12a3 3 0 003-3V8a3 3 0 00-3-3H6a3 3 0 00-3 3v8a3 3 0 003 3z"
-                />
-              </svg>
-            </div>
-          </div>
-        </div>
-      </div>
+      {!statements.length ? (
+        <Card>
+          <EmptyState
+            icon={<HistoryIcon />}
+            title="No bills recorded yet"
+            description="Bills you save on the card page show up here."
+            action={
+              <Button component={RouterLink} to={`/cards/${cardId}`} variant="outlined">
+                Enter this cycle&apos;s bill
+              </Button>
+            }
+          />
+        </Card>
+      ) : (
+        <>
+          <Stack direction="row" spacing={1} sx={{ mb: 2, flexWrap: "wrap", rowGap: 1 }} role="group" aria-label="Year">
+            {[...years, ALL].map((y) => (
+              <Chip
+                key={y}
+                label={y === ALL ? "All years" : y}
+                onClick={() => setPicked(y)}
+                color={year === y ? "primary" : "default"}
+                variant={year === y ? "filled" : "outlined"}
+                aria-pressed={year === y}
+              />
+            ))}
+          </Stack>
 
-      <FormControl fullWidth size="small" sx={{ maxWidth: 150 }}>
-        <InputLabel id="year-select-label">Year</InputLabel>
-        <Select
-          labelId="year-select-label"
-          value={selectedYear}
-          label="Year"
-          onChange={(e) => setSelectedYear(e.target.value)}
-        >
-          <MenuItem value="All">All</MenuItem>
-          {years.map((year) => (
-            <MenuItem key={year} value={year}>
-              {year}
-            </MenuItem>
-          ))}
-        </Select>
-      </FormControl>
+          <Grid container spacing={2} sx={{ mb: 3 }}>
+            <Grid size={{ xs: 6, md: 4 }}>
+              <StatTile label="Billed" value={convertToInr(billed, { decimals: 0 })} accent="expense" />
+            </Grid>
+            <Grid size={{ xs: 6, md: 4 }}>
+              <StatTile label="Paid" value={convertToInr(paid, { decimals: 0 })} accent="income" />
+            </Grid>
+          </Grid>
 
-      <div style={{ height: 500, width: "100%" }}>
-        <DataGrid
-          className="mt-4"
-          rows={rows}
-          columns={columns}
-          initialState={{
-            pagination: { paginationModel: { pageSize: 8 } },
-          }}
-          pageSizeOptions={[8, 16, 32]}
-          disableSelectionOnClick
-          autoHeight={false}
-          disableColumnMenu={true}
-          sx={{ cursor: "pointer" }}
-        />
-      </div>
-    </div>
+          <Card sx={{ overflowX: "auto" }}>
+            <Table>
+              <TableHead>
+                <TableRow>
+                  <TableCell>Due month</TableCell>
+                  <TableCell align="right">Bill</TableCell>
+                  <TableCell align="right">Paid</TableCell>
+                  <TableCell align="right">Status</TableCell>
+                </TableRow>
+              </TableHead>
+              <TableBody>
+                {shown.map((s) => {
+                  const st = statusOf(s);
+                  return (
+                    <TableRow key={s.key} sx={{ "&:last-child td": { border: 0 } }}>
+                      <TableCell sx={{ fontWeight: 600 }}>{monthShortLabel(s.key)}</TableCell>
+                      <TableCell align="right">
+                        <Money value={s.totalDue} />
+                      </TableCell>
+                      <TableCell align="right">
+                        <Money value={s.amountPaid} sx={{ color: "text.secondary" }} />
+                      </TableCell>
+                      <TableCell align="right">
+                        <Chip size="small" label={st.label} color={st.color} variant={st.variant} />
+                      </TableCell>
+                    </TableRow>
+                  );
+                })}
+              </TableBody>
+            </Table>
+          </Card>
+        </>
+      )}
+    </>
   );
 };
 

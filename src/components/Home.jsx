@@ -1,313 +1,684 @@
+import { useMemo, useState } from "react";
+import { Link as RouterLink, useNavigate } from "react-router-dom";
+import {
+  Box,
+  Button,
+  Card,
+  CardContent,
+  CardHeader,
+  Divider,
+  Grid,
+  IconButton,
+  List,
+  ListItem,
+  ListItemAvatar,
+  ListItemButton,
+  ListItemText,
+  MenuItem,
+  Select,
+  Stack,
+  Tooltip,
+  Typography,
+} from "@mui/material";
+import { useTheme } from "@mui/material/styles";
+import AddIcon from "@mui/icons-material/Add";
+import ChevronLeftIcon from "@mui/icons-material/ChevronLeft";
+import ChevronRightIcon from "@mui/icons-material/ChevronRight";
+import TrendingUpIcon from "@mui/icons-material/TrendingUp";
+import TrendingDownIcon from "@mui/icons-material/TrendingDown";
+import SavingsOutlinedIcon from "@mui/icons-material/SavingsOutlined";
+import ShowChartIcon from "@mui/icons-material/ShowChart";
+import AccountBalanceWalletOutlinedIcon from "@mui/icons-material/AccountBalanceWalletOutlined";
+import ReceiptLongOutlinedIcon from "@mui/icons-material/ReceiptLongOutlined";
+import CreditCardOutlinedIcon from "@mui/icons-material/CreditCardOutlined";
 import {
   Chart as ChartJS,
   CategoryScale,
   LinearScale,
   BarElement,
-  Title,
-  Tooltip,
-  Legend,
   ArcElement,
-  PointElement,
-  LineElement,
-} from "chart.js";
-import { Bar, Line } from "react-chartjs-2";
-
-ChartJS.register(
-  CategoryScale,
-  LinearScale,
-  BarElement,
-  PointElement,
-  LineElement,
-  Title,
-  Tooltip,
+  Tooltip as ChartTooltip,
   Legend,
-  ArcElement
+} from "chart.js";
+import { Bar, Doughnut } from "react-chartjs-2";
+import { useCards, useMonthRows } from "../hooks/useData";
+import { PageSkeleton } from "./ui/Loading";
+import PageHeader from "./ui/PageHeader";
+import StatTile from "./ui/StatTile";
+import EmptyState from "./ui/EmptyState";
+import Money from "./ui/Money";
+import StatusChip from "./ui/StatusChip";
+import {
+  compactInr,
+  convertToInr,
+  currentMonthKey,
+  dayLabel,
+  monthShortLabel,
+  shiftMonth,
+} from "../utils/genericUtils";
+import { categoryIcon, INVESTMENT_TYPES } from "../data/categories";
+import { getBillStatus, formatDueDate } from "../utils/cardUtils";
+import { bankFor } from "../data/banks";
+
+ChartJS.register(CategoryScale, LinearScale, BarElement, ArcElement, ChartTooltip, Legend);
+
+const CATEGORY_COLORS = [
+  "#6366f1",
+  "#14b8a6",
+  "#f59e0b",
+  "#ef4444",
+  "#0ea5e9",
+  "#ec4899",
+  "#84cc16",
+  "#94a3b8",
+];
+const INVESTMENT_COLORS = {
+  usStock: "#6366f1",
+  usBond: "#a5b4fc",
+  indStock: "#14b8a6",
+  indBond: "#5eead4",
+  gold: "#f59e0b",
+  fixed: "#0ea5e9",
+  others: "#94a3b8",
+};
+
+const EMPTY_ROW = {
+  income: [],
+  expense: [],
+  investment: [],
+  cumulativeIncome: 0,
+  cumulativeExpense: 0,
+  cumulativeInvestment: 0,
+};
+
+const savingsRate = (row) =>
+  row.cumulativeIncome > 0
+    ? ((row.cumulativeIncome - row.cumulativeExpense) / row.cumulativeIncome) * 100
+    : null;
+
+// Change of `now` versus `before`, as shown under a KPI tile
+const percentDelta = (now, before, against) => {
+  if (!before) return { value: NaN, against, empty: `Nothing in ${against}` };
+  const value = ((now - before) / before) * 100;
+  return { value, text: `${Math.abs(value).toFixed(0)}%`, against };
+};
+
+const Panel = ({ title, action, children, sx }) => (
+  <Card sx={{ height: "100%", display: "flex", flexDirection: "column", ...sx }}>
+    <CardHeader
+      title={title}
+      action={action}
+      slotProps={{ title: { variant: "h6", component: "h2" } }}
+      sx={{ pb: 0, "& .MuiCardHeader-action": { alignSelf: "center", m: 0 } }}
+    />
+    <CardContent sx={{ flexGrow: 1, "&:last-child": { pb: 2 } }}>{children}</CardContent>
+  </Card>
 );
-import { useEffect, useState } from "react";
-import { fetchRowsData } from "./utils/Fetcher";
-import LoadingSpinner from "./custom/LoadingSpinner";
-import { convertToInr, MONTH_NAMES } from "../utils/genericUtils";
 
-const getSortedMonthsForCurrentYear = (records) => {
-  const currentYear = new Date().getFullYear();
-  const monthOrder = [
-    "January",
-    "February",
-    "March",
-    "April",
-    "May",
-    "June",
-    "July",
-    "August",
-    "September",
-    "October",
-    "November",
-    "December",
-  ];
-
-  return records
-    .filter(({ monthYear }) => monthYear?.includes(currentYear)) // Filter records for current year
-    .map(({ monthYear }) => monthYear?.split(" ")[0]) // Extract month name
-    .sort((a, b) => monthOrder.indexOf(a) - monthOrder.indexOf(b)); // Sort by month order
-};
-
-const getSortedFieldForCurrentYear = (records, field) => {
-  const currentYear = new Date().getFullYear();
-
-  const monthOrder = {
-    January: 1,
-    February: 2,
-    March: 3,
-    April: 4,
-    May: 5,
-    June: 6,
-    July: 7,
-    August: 8,
-    September: 9,
-    October: 10,
-    November: 11,
-    December: 12,
-  };
-
-  const filteredRecords = records?.filter((record) => {
-    const [, year] = record?.monthYear?.split(" ") ?? [];
-    return parseInt(year) === currentYear;
-  });
-
-  return filteredRecords
-    .sort((a, b) => {
-      const [monthA] = a.monthYear.split(" ");
-      const [monthB] = b.monthYear.split(" ");
-
-      return monthOrder[monthA] - monthOrder[monthB];
-    })
-    .map((record) => {
-      switch (field) {
-        case "income":
-          return record.cumulativeIncome || 0;
-        case "expense":
-          return record.cumulativeExpense || 0;
-        default:
-          return record.cumulativeInvestment || 0;
-      }
-    });
-};
-
-const lineOptions = {
-  responsive: true,
-  plugins: {
-    legend: {
-      position: "bottom",
-      display: true,
-    },
-  },
-};
-
-const barOptions = {
-  responsive: true,
-  maintainAspectRatio: true,
-  plugins: {
-    legend: {
-      position: "top",
-    },
-    title: {
-      display: true,
-      text: "Annual Income Vs Expense",
-    },
-  },
-};
-
-const stackedBarOptions = {
-  plugins: {
-    title: {
-      display: true,
-      text: "Investment Distribution - Stacked",
-    },
-  },
-  responsive: true,
-  scales: {
-    x: {
-      stacked: true,
-    },
-    y: {
-      stacked: true,
-    },
-  },
-};
-
-const lineData = (rows) => {
+const useChartColors = () => {
+  const theme = useTheme();
   return {
-    labels: getSortedMonthsForCurrentYear(rows),
+    text: theme.palette.text.secondary,
+    grid: theme.palette.divider,
+    income: theme.palette.income.main,
+    expense: theme.palette.expense.main,
+    paper: theme.palette.background.paper,
+    font: theme.typography.fontFamily,
+  };
+};
+
+const MonthSwitcher = ({ months, value, onChange }) => {
+  const index = months.indexOf(value);
+  return (
+    <Stack direction="row" spacing={0.5} sx={{ alignItems: "center" }}>
+      <Tooltip title="Previous month">
+        <span>
+          <IconButton
+            aria-label="Previous month"
+            disabled={index <= 0}
+            onClick={() => onChange(months[index - 1])}
+          >
+            <ChevronLeftIcon />
+          </IconButton>
+        </span>
+      </Tooltip>
+      <Select
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        inputProps={{ "aria-label": "Month" }}
+        sx={{ minWidth: 130 }}
+        MenuProps={{ slotProps: { paper: { sx: { maxHeight: 320 } } } }}
+      >
+        {[...months].reverse().map((key) => (
+          <MenuItem key={key} value={key}>
+            {monthShortLabel(key)}
+          </MenuItem>
+        ))}
+      </Select>
+      <Tooltip title="Next month">
+        <span>
+          <IconButton
+            aria-label="Next month"
+            disabled={index >= months.length - 1}
+            onClick={() => onChange(months[index + 1])}
+          >
+            <ChevronRightIcon />
+          </IconButton>
+        </span>
+      </Tooltip>
+    </Stack>
+  );
+};
+
+const IncomeVsSpending = ({ rowsByKey, months, selected, onSelect }) => {
+  const c = useChartColors();
+  const data = {
+    labels: months.map((k) => monthShortLabel(k, { short: true })),
     datasets: [
       {
-        label: "Monthly Income",
-        data: getSortedFieldForCurrentYear(rows, "income"),
-        borderColor: "rgb(53, 162, 235)",
-        backgroundColor: "rgba(53, 162, 235, 0.5)",
+        label: "Income",
+        data: months.map((k) => rowsByKey[k]?.cumulativeIncome || 0),
+        backgroundColor: months.map((k) => (k === selected ? c.income : `${c.income}66`)),
+        borderRadius: 4,
+        maxBarThickness: 22,
       },
       {
-        label: "Monthly Expense",
-        data: getSortedFieldForCurrentYear(rows, "expense"),
-        borderColor: "rgb(255, 99, 132)",
-        backgroundColor: "rgba(255, 99, 132, 0.5)",
+        label: "Spending",
+        data: months.map((k) => rowsByKey[k]?.cumulativeExpense || 0),
+        backgroundColor: months.map((k) => (k === selected ? c.expense : `${c.expense}66`)),
+        borderRadius: 4,
+        maxBarThickness: 22,
       },
     ],
   };
+  const options = {
+    responsive: true,
+    maintainAspectRatio: false,
+    interaction: { mode: "index", intersect: false },
+    onClick: (_e, elements) => {
+      if (elements.length) onSelect(months[elements[0].index]);
+    },
+    onHover: (e, elements) => {
+      e.native.target.style.cursor = elements.length ? "pointer" : "default";
+    },
+    plugins: {
+      legend: {
+        position: "bottom",
+        labels: { color: c.text, usePointStyle: true, boxWidth: 8, font: { family: c.font } },
+      },
+      tooltip: {
+        callbacks: { label: (ctx) => `${ctx.dataset.label}: ${convertToInr(ctx.parsed.y)}` },
+      },
+    },
+    scales: {
+      x: { grid: { display: false }, ticks: { color: c.text, font: { family: c.font } } },
+      y: {
+        grid: { color: c.grid },
+        border: { display: false },
+        ticks: { color: c.text, callback: compactInr, font: { family: c.font } },
+      },
+    },
+  };
+  return (
+    <Box sx={{ height: { xs: 280, lg: 420 } }}>
+      <Bar data={data} options={options} aria-label="Income and spending by month" />
+    </Box>
+  );
 };
 
-// Investment types as saved by the month form (CreateMonth.jsx)
-const INVESTMENT_TYPES = [
-  { value: "usStock", label: "US Stock", color: "rgb(255, 99, 132)" },
-  { value: "usBond", label: "US Bond", color: "rgb(255, 159, 64)" },
-  { value: "indStock", label: "Indian Stock", color: "rgb(75, 192, 192)" },
-  { value: "indBond", label: "Indian Bond", color: "rgb(53, 162, 235)" },
-  { value: "gold", label: "Gold", color: "rgb(255, 205, 86)" },
-  { value: "fixed", label: "Fixed", color: "rgb(153, 102, 255)" },
-  { value: "others", label: "Others", color: "rgb(201, 203, 207)" },
-];
+const SpendingByCategory = ({ row }) => {
+  const c = useChartColors();
+  const groups = useMemo(() => {
+    const totals = {};
+    for (const item of row.expense) {
+      const key = item.category || "Other";
+      totals[key] = (totals[key] || 0) + (Number(item.amount) || 0);
+    }
+    const sorted = Object.entries(totals).sort((a, b) => b[1] - a[1]);
+    if (sorted.length <= CATEGORY_COLORS.length) return sorted;
+    const head = sorted.slice(0, CATEGORY_COLORS.length - 1);
+    const rest = sorted.slice(CATEGORY_COLORS.length - 1).reduce((s, [, v]) => s + v, 0);
+    return [...head, ["Everything else", rest]];
+  }, [row]);
 
-const stackedBarData = (rows) => {
-  const currentYear = new Date().getFullYear();
-  const yearRows = rows
-    .filter((r) => parseInt(r.monthYear?.split(" ")[1]) === currentYear)
-    .sort(
-      (a, b) =>
-        MONTH_NAMES.indexOf(a.monthYear.split(" ")[0]) -
-        MONTH_NAMES.indexOf(b.monthYear.split(" ")[0])
+  const total = groups.reduce((s, [, v]) => s + v, 0);
+  if (!total) {
+    return (
+      <EmptyState
+        compact
+        icon={<ReceiptLongOutlinedIcon />}
+        title="No spending this month"
+        description="Expenses you add will be grouped by category here."
+      />
     );
+  }
 
+  const data = {
+    labels: groups.map(([k]) => k),
+    datasets: [
+      {
+        data: groups.map(([, v]) => v),
+        backgroundColor: CATEGORY_COLORS,
+        borderColor: c.paper,
+        borderWidth: 2,
+      },
+    ],
+  };
+  const options = {
+    responsive: true,
+    maintainAspectRatio: false,
+    cutout: "68%",
+    plugins: {
+      legend: { display: false },
+      tooltip: { callbacks: { label: (ctx) => ` ${convertToInr(ctx.parsed)}` } },
+    },
+  };
+
+  return (
+    <Stack spacing={2}>
+      <Box sx={{ position: "relative", height: 180 }}>
+        <Doughnut data={data} options={options} aria-label="Spending by category" />
+        <Box
+          sx={{
+            position: "absolute",
+            inset: 0,
+            display: "grid",
+            placeItems: "center",
+            pointerEvents: "none",
+            textAlign: "center",
+          }}
+        >
+          <Box>
+            <Typography variant="caption" color="text.secondary">
+              Spent
+            </Typography>
+            <Typography variant="subtitle1">{compactInr(total)}</Typography>
+          </Box>
+        </Box>
+      </Box>
+      <Stack spacing={1}>
+        {groups.map(([name, value], i) => (
+          <Stack key={name} direction="row" spacing={1} sx={{ alignItems: "center" }}>
+            <Box
+              sx={{ width: 10, height: 10, borderRadius: "50%", bgcolor: CATEGORY_COLORS[i], flexShrink: 0 }}
+            />
+            <Typography variant="body2" noWrap sx={{ flexGrow: 1 }}>
+              {categoryIcon(name)} {name}
+            </Typography>
+            <Typography variant="body2" color="text.secondary">
+              {Math.round((value / total) * 100)}%
+            </Typography>
+            <Money value={value} sx={{ fontSize: "0.875rem", minWidth: 80, textAlign: "right" }} />
+          </Stack>
+        ))}
+      </Stack>
+    </Stack>
+  );
+};
+
+const RecentTransactions = ({ row, monthKey }) => {
+  const items = useMemo(
+    () =>
+      ["income", "expense", "investment"]
+        .flatMap((type) => row[type].map((item) => ({ ...item, kind: type })))
+        .sort(
+          (a, b) =>
+            String(b.date).localeCompare(String(a.date)) ||
+            String(b.createdAt).localeCompare(String(a.createdAt))
+        )
+        .slice(0, 5),
+    [row]
+  );
+
+  if (!items.length) {
+    return (
+      <EmptyState
+        compact
+        icon={<ReceiptLongOutlinedIcon />}
+        title="Nothing recorded this month"
+        action={
+          <Button component={RouterLink} to="/account/new" startIcon={<AddIcon />} variant="outlined">
+            Add entries
+          </Button>
+        }
+      />
+    );
+  }
+
+  return (
+    <List disablePadding>
+      {items.map((item, i) => (
+        <Box key={item.id}>
+          {i > 0 && <Divider component="li" variant="inset" />}
+          <ListItem disableGutters sx={{ py: 1 }}>
+            <ListItemAvatar>
+              <Box
+                role="img"
+                aria-label={item.category || item.kind}
+                title={item.category || item.kind}
+                sx={{
+                  width: 40,
+                  height: 40,
+                  borderRadius: 2,
+                  display: "grid",
+                  placeItems: "center",
+                  fontSize: 20,
+                  bgcolor: (t) => t.palette[item.kind].soft,
+                }}
+              >
+                {categoryIcon(item.category)}
+              </Box>
+            </ListItemAvatar>
+            <ListItemText
+              primary={item.remarks || item.category || "Untitled"}
+              secondary={`${dayLabel(item.date)} · ${item.category || item.kind}`}
+              slotProps={{ primary: { noWrap: true }, secondary: { noWrap: true } }}
+              sx={{ minWidth: 0, mr: 1 }}
+            />
+            <Money value={item.amount} type={item.kind} signed />
+          </ListItem>
+        </Box>
+      ))}
+      <Box sx={{ pt: 1 }}>
+        <Button component={RouterLink} to={`/account/${monthKey}`} size="small">
+          See all of {monthShortLabel(monthKey)}
+        </Button>
+      </Box>
+    </List>
+  );
+};
+
+const UpcomingDues = ({ cards }) => {
+  const navigate = useNavigate();
+  if (!cards) return null;
+
+  const dues = cards
+    .map((card) => ({ card, status: getBillStatus(card) }))
+    .filter(({ status }) => ["overdue", "urgent", "soon", "later"].includes(status.tone))
+    .sort((a, b) => a.status.dueDate - b.status.dueDate);
+
+  if (!cards.length) {
+    return (
+      <EmptyState
+        compact
+        icon={<CreditCardOutlinedIcon />}
+        title="No cards yet"
+        action={
+          <Button component={RouterLink} to="/cards/add" variant="outlined" startIcon={<AddIcon />}>
+            Add a card
+          </Button>
+        }
+      />
+    );
+  }
+  if (!dues.length) {
+    return (
+      <EmptyState
+        compact
+        icon={<CreditCardOutlinedIcon />}
+        title="All caught up"
+        description="No unpaid card bills right now."
+      />
+    );
+  }
+
+  return (
+    <List disablePadding>
+      {dues.map(({ card, status }) => (
+        <ListItemButton
+          key={card.id}
+          onClick={() => navigate(`/cards/${card.id}`)}
+          sx={{ px: 1, gap: 1.5 }}
+        >
+          <Box
+            component="img"
+            src={bankFor(card.bankName).logo}
+            alt=""
+            sx={{ width: 36, height: 36, borderRadius: 1.5, objectFit: "contain", bgcolor: "#fff", p: 0.5 }}
+          />
+          <ListItemText
+            primary={card.cardName || card.bankName}
+            secondary={`Due ${formatDueDate(status.dueDate)}`}
+            slotProps={{ primary: { noWrap: true } }}
+            sx={{ minWidth: 0 }}
+          />
+          <Stack sx={{ alignItems: "flex-end" }} spacing={0.5}>
+            <Money value={status.bill - status.paid} />
+            <StatusChip status={status} />
+          </Stack>
+        </ListItemButton>
+      ))}
+    </List>
+  );
+};
+
+const InvestmentMix = ({ rowsByKey, months }) => {
+  const c = useChartColors();
   const amountFor = (row, type) =>
-    (Array.isArray(row.investment) ? row.investment : [])
-      .filter((item) => (item?.type || "others") === type)
+    (row?.investment || [])
+      .filter((item) => (item.type || "others") === type)
       .reduce((sum, item) => sum + (Number(item.amount) || 0), 0);
 
-  return {
-    labels: yearRows.map((r) => r.monthYear.split(" ")[0]),
-    datasets: INVESTMENT_TYPES.map(({ value, label, color }) => ({
-      label,
-      data: yearRows.map((r) => amountFor(r, value)),
-      backgroundColor: color,
-    })).filter((ds) => ds.data.some((v) => v > 0)),
+  const datasets = INVESTMENT_TYPES.map(({ value, label }) => ({
+    label,
+    data: months.map((k) => amountFor(rowsByKey[k], value)),
+    backgroundColor: INVESTMENT_COLORS[value],
+    borderRadius: 3,
+    maxBarThickness: 28,
+  })).filter((ds) => ds.data.some((v) => v > 0));
+
+  if (!datasets.length) {
+    return (
+      <EmptyState
+        compact
+        icon={<ShowChartIcon />}
+        title="No investments in this period"
+        description="Add investments to a month to see how they're split."
+      />
+    );
+  }
+
+  const options = {
+    responsive: true,
+    maintainAspectRatio: false,
+    plugins: {
+      legend: {
+        position: "bottom",
+        labels: { color: c.text, usePointStyle: true, boxWidth: 8, font: { family: c.font } },
+      },
+      tooltip: {
+        callbacks: { label: (ctx) => `${ctx.dataset.label}: ${convertToInr(ctx.parsed.y)}` },
+      },
+    },
+    scales: {
+      x: { stacked: true, grid: { display: false }, ticks: { color: c.text } },
+      y: {
+        stacked: true,
+        grid: { color: c.grid },
+        border: { display: false },
+        ticks: { color: c.text, callback: compactInr },
+      },
+    },
   };
+  return (
+    <Box sx={{ height: 260 }}>
+      <Bar
+        data={{ labels: months.map((k) => monthShortLabel(k, { short: true })), datasets }}
+        options={options}
+        aria-label="Investments by type and month"
+      />
+    </Box>
+  );
 };
 
-export function Card({ heading, body }) {
-  return (
-    <div
-      className="lg:max-w-64 p-5 bg-white shadow-xl rounded-xl border border-gray-200 hover:shadow-2xl 
-                 transition-all duration-500 ease-in-out transform hover:-translate-y-2 
-                 animate-fadeIn"
-      style={{ width: "calc(50% - 10px)" }}
-    >
-      <h3 className="text-lg font-semibold text-gray-800 mb-2">{heading}</h3>
-      <p className="text-gray-600 text-base">{body}</p>
-    </div>
-  );
-}
-
 function Home() {
-  let [rows, setRows] = useState([]);
-  let [loading, setIsLoading] = useState(true);
-  const user = JSON.parse(localStorage.getItem("user"));
-  const userName = user?.displayName?.split(" ")[0];
+  const { rows, loading } = useMonthRows();
+  const { cards } = useCards();
+  const user = JSON.parse(localStorage.getItem("user") || "null");
+  const firstName = user?.displayName?.split(" ")[0];
 
-  useEffect(() => {
-    return fetchRowsData(setRows, setIsLoading);
-  }, []);
+  const rowsByKey = useMemo(() => Object.fromEntries(rows.map((r) => [r.id, r])), [rows]);
+  const thisMonth = currentMonthKey();
 
-  const netIncome = rows.reduce(
-    (sum, item) => sum + (item.cumulativeIncome || 0),
-    0
-  );
-  const netExpense = rows.reduce(
-    (sum, item) => sum + (item.cumulativeExpense || 0),
-    0
-  );
+  // Months to pick from: every month with data, plus the current month
+  const months = useMemo(() => {
+    const keys = new Set(rows.map((r) => r.id));
+    keys.add(thisMonth);
+    return [...keys].sort();
+  }, [rows, thisMonth]);
 
-  const getCurrentMonthYear = () => {
-    const now = new Date();
-    return now.toLocaleString("en-US", { month: "long", year: "numeric" });
-  };
+  const [picked, setPicked] = useState(null);
+  // Default: this month if it has entries, otherwise the latest month that does
+  const selected =
+    picked ||
+    (rowsByKey[thisMonth] || !rows.length ? thisMonth : rows[rows.length - 1].id);
 
-  const findRecordByMonthYear = (data) => {
-    const currentMonthYear = getCurrentMonthYear();
-    return data.find((record) => record.monthYear === currentMonthYear) || null;
-  };
+  if (loading) return <PageSkeleton tiles={4} />;
 
-  const currentMonthRecord = findRecordByMonthYear(rows);
+  const row = rowsByKey[selected] || EMPTY_ROW;
+  const prevKey = shiftMonth(selected, -1);
+  const prev = rowsByKey[prevKey] || EMPTY_ROW;
+  const prevLabel = monthShortLabel(prevKey);
+  const rate = savingsRate(row);
+  const prevRate = savingsRate(prev);
 
-  const savings = currentMonthRecord
-    ? Number(
-        currentMonthRecord?.cumulativeIncome -
-          currentMonthRecord?.cumulativeExpense
-      )
-    : 0;
-  const savingsRate =
-    savings > 0
-      ? ((savings * 100) / currentMonthRecord?.cumulativeIncome).toFixed(2)
-      : 0;
-  const disposableIncome = currentMonthRecord
-    ? currentMonthRecord?.cumulativeIncome -
-      currentMonthRecord?.cumulativeExpense -
-      currentMonthRecord?.cumulativeInvestment
-    : 0;
+  const netWorth = rows.reduce((s, r) => s + r.cumulativeIncome - r.cumulativeExpense, 0);
+  const chartMonths = Array.from({ length: 12 }, (_, i) => shiftMonth(selected, i - 11));
 
-  // Everything earned minus everything spent. Investments are not subtracted:
-  // money invested is still part of net worth, just held as assets.
-  const netWorth = netIncome - netExpense;
-
-  return loading ? (
-    <LoadingSpinner />
-  ) : (
+  return (
     <>
-      <div className="flex flex-col">
-        <label className="text-xl font-bold">{`Hello, ${userName}`}</label>
-        <label className="text-gray-400 mt-2">
-          Here&apos;s your spending summary for the month
-        </label>
-        <div className="flex flex-wrap mt-8 gap-4">
-          <Card heading="Net Worth" body={convertToInr(netWorth)} />
-          <Card heading="Savings Rate" body={`${savingsRate}%`} />
-          <Card
-            heading="Total Income"
-            body={convertToInr(currentMonthRecord?.cumulativeIncome ?? 0)}
-          />
-          <Card
-            heading="Total Expense"
-            body={convertToInr(currentMonthRecord?.cumulativeExpense ?? 0)}
-          />
-          <Card
-            heading="Total Investments"
-            body={convertToInr(currentMonthRecord?.cumulativeInvestment ?? 0)}
-          />
-          <Card
-            heading="Disposable Income"
-            body={convertToInr(disposableIncome)}
-          />
-        </div>
-      </div>
-      <div className="mt-20 mb-10 pb-16 lg:px-40 lg:py-10 flex justify-center">
-        <Line options={lineOptions} data={lineData(rows)} />
-      </div>
-      <label className="border-b border-gray-200 text-lg font-semibold lg:mt-20 pb-2 flex justify-center">
-        Spending Habits
-      </label>
+      <PageHeader
+        title={firstName ? `Hello, ${firstName}` : "Dashboard"}
+        subtitle={`Here's how ${monthShortLabel(selected)} looks.`}
+        actions={
+          <>
+            <MonthSwitcher months={months} value={selected} onChange={setPicked} />
+            <Button
+              component={RouterLink}
+              to={rowsByKey[selected] ? `/account/${selected}/update` : "/account/new"}
+              variant="contained"
+              startIcon={<AddIcon />}
+            >
+              Add entries
+            </Button>
+          </>
+        }
+      />
 
-      <div className="mt-8 lg:px-40 lg:py-10">
-        <Bar options={barOptions} data={lineData(rows)} />
-      </div>
-      {/* <div className="w-full lg:w-1/4 flex items-center">
-          <Doughnut data={data2} options={options2} />
-        </div> */}
+      {!rows.length && (
+        <Card sx={{ mb: 3 }}>
+          <EmptyState
+            icon={<AccountBalanceWalletOutlinedIcon />}
+            title="Welcome! Let's add your first month"
+            description="Record a month's income, spending and investments, and this dashboard fills in."
+            action={
+              <Button component={RouterLink} to="/account/new" variant="contained" startIcon={<AddIcon />}>
+                Add your first month
+              </Button>
+            }
+          />
+        </Card>
+      )}
 
-      <label className="border-b border-gray-200 text-lg font-semibold mt-20 pb-2 flex justify-center">
-        Investments
-      </label>
-      <div className="flex flex-col lg:flex-row gap-2 my-10 justify-center">
-        <div className="w-full lg:w-3/4">
-          <Bar options={stackedBarOptions} data={stackedBarData(rows)} />
-        </div>
-      </div>
+      <Grid container spacing={2} sx={{ mb: 2 }}>
+        <Grid size={{ xs: 6, md: 3 }}>
+          <StatTile
+            label="Income"
+            icon={<TrendingUpIcon />}
+            accent="income"
+            value={convertToInr(row.cumulativeIncome, { decimals: 0 })}
+            delta={percentDelta(row.cumulativeIncome, prev.cumulativeIncome, prevLabel)}
+          />
+        </Grid>
+        <Grid size={{ xs: 6, md: 3 }}>
+          <StatTile
+            label="Spending"
+            icon={<TrendingDownIcon />}
+            accent="expense"
+            value={convertToInr(row.cumulativeExpense, { decimals: 0 })}
+            delta={percentDelta(row.cumulativeExpense, prev.cumulativeExpense, prevLabel)}
+            goodWhenUp={false}
+          />
+        </Grid>
+        <Grid size={{ xs: 6, md: 3 }}>
+          <StatTile
+            label="Invested"
+            icon={<ShowChartIcon />}
+            accent="investment"
+            value={convertToInr(row.cumulativeInvestment, { decimals: 0 })}
+            delta={percentDelta(row.cumulativeInvestment, prev.cumulativeInvestment, prevLabel)}
+          />
+        </Grid>
+        <Grid size={{ xs: 6, md: 3 }}>
+          <StatTile
+            label="Savings rate"
+            icon={<SavingsOutlinedIcon />}
+            accent="primary"
+            value={rate === null ? "—" : `${rate.toFixed(0)}%`}
+            delta={
+              rate === null || prevRate === null
+                ? { value: NaN, against: prevLabel, empty: `Saved ${convertToInr(row.cumulativeIncome - row.cumulativeExpense, { decimals: 0 })}` }
+                : {
+                    value: rate - prevRate,
+                    text: `${Math.abs(rate - prevRate).toFixed(0)} pts`,
+                    against: prevLabel,
+                  }
+            }
+          />
+        </Grid>
+      </Grid>
+
+      <Grid container spacing={2}>
+        <Grid size={{ xs: 12, lg: 8 }}>
+          <Panel
+            title="Income vs spending"
+            action={
+              <Typography variant="body2" color="text.secondary" sx={{ pr: 1 }}>
+                Net worth {convertToInr(netWorth, { decimals: 0 })}
+                <Tooltip title="Everything earned minus everything spent, across all months. Money invested still counts.">
+                  <Box component="span" sx={{ ml: 0.5, cursor: "help" }}>
+                    ⓘ
+                  </Box>
+                </Tooltip>
+              </Typography>
+            }
+          >
+            <IncomeVsSpending
+              rowsByKey={rowsByKey}
+              months={chartMonths}
+              selected={selected}
+              onSelect={(k) => months.includes(k) && setPicked(k)}
+            />
+          </Panel>
+        </Grid>
+        <Grid size={{ xs: 12, md: 6, lg: 4 }}>
+          <Panel title="Where it went">
+            <SpendingByCategory row={row} />
+          </Panel>
+        </Grid>
+        <Grid size={{ xs: 12, md: 6, lg: 7 }}>
+          <Panel title="Recent activity">
+            <RecentTransactions row={row} monthKey={selected} />
+          </Panel>
+        </Grid>
+        <Grid size={{ xs: 12, lg: 5 }}>
+          <Panel
+            title="Upcoming card bills"
+            action={
+              <Button component={RouterLink} to="/cards" size="small">
+                All cards
+              </Button>
+            }
+          >
+            <UpcomingDues cards={cards} />
+          </Panel>
+        </Grid>
+        <Grid size={12}>
+          <Panel title="Investment mix">
+            <InvestmentMix rowsByKey={rowsByKey} months={chartMonths} />
+          </Panel>
+        </Grid>
+      </Grid>
     </>
   );
 }

@@ -1,215 +1,240 @@
-import { useEffect, useState, useMemo } from "react";
-import { DataGrid } from "@mui/x-data-grid";
+import { useMemo, useState } from "react";
+import { Link as RouterLink, useNavigate } from "react-router-dom";
 import {
+  Box,
   Button,
-  FormControl,
-  InputLabel,
-  Select,
-  MenuItem,
+  Card,
+  Chip,
+  Grid,
+  LinearProgress,
+  Stack,
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableRow,
+  Typography,
+  useMediaQuery,
 } from "@mui/material";
-import { useNavigate } from "react-router-dom";
-import { fetchRowsData } from "../utils/Fetcher";
+import { useTheme } from "@mui/material/styles";
+import AddIcon from "@mui/icons-material/Add";
+import ChevronRightIcon from "@mui/icons-material/ChevronRight";
+import ReceiptLongOutlinedIcon from "@mui/icons-material/ReceiptLongOutlined";
+import PageHeader from "../ui/PageHeader";
+import EmptyState from "../ui/EmptyState";
+import Money from "../ui/Money";
+import StatTile from "../ui/StatTile";
+import { PageSkeleton } from "../ui/Loading";
+import { useMonthRows } from "../../hooks/useData";
+import { convertToInr, monthShortLabel } from "../../utils/genericUtils";
 
-const columns = [
-  {
-    field: "monthYear",
-    headerName: "Time Period",
-    headerClassName: "bg-gray-100",
-    flex: 1,
-    align: "center",
-    headerAlign: "center",
-  },
-  {
-    field: "cumulativeIncome",
-    headerName: "Income",
-    headerClassName: "bg-gray-100",
-    flex: 1,
-    align: "center",
-    headerAlign: "center",
-    valueFormatter: (value) => `₹${value?.toLocaleString() || 0}`,
-  },
-  {
-    field: "cumulativeExpense",
-    headerName: "Expense",
-    headerClassName: "bg-gray-100",
-    flex: 1,
-    align: "center",
-    headerAlign: "center",
-    valueFormatter: (value) => `₹${value?.toLocaleString() || 0}`,
-  },
-  {
-    field: "cumulativeInvestment",
-    headerName: "Investment",
-    headerClassName: "bg-gray-100",
-    align: "center",
-    headerAlign: "center",
-    flex: 1,
-    valueFormatter: (value) => `₹${value?.toLocaleString() || 0}`,
-  },
-];
+const ALL = "all";
 
-export default function Account() {
-  let [rows, setRows] = useState([]);
-  let [isLoading, setIsLoading] = useState(true);
-  const currentYear = new Date().getFullYear().toString();
-  const [selectedYear, setSelectedYear] = useState("");
+const saved = (row) => row.cumulativeIncome - row.cumulativeExpense;
+const rateOf = (row) =>
+  row.cumulativeIncome > 0 ? Math.max(0, Math.min(100, (saved(row) / row.cumulativeIncome) * 100)) : 0;
+
+const SavingsBar = ({ row }) => (
+  <Stack direction="row" spacing={1} sx={{ alignItems: "center", minWidth: 120 }}>
+    <LinearProgress
+      variant="determinate"
+      value={rateOf(row)}
+      color={saved(row) >= 0 ? "success" : "error"}
+      sx={{ flexGrow: 1, height: 6, borderRadius: 3 }}
+      aria-label="Savings rate"
+    />
+    <Typography variant="caption" color="text.secondary" sx={{ minWidth: 32, textAlign: "right" }}>
+      {row.cumulativeIncome > 0 ? `${Math.round((saved(row) / row.cumulativeIncome) * 100)}%` : "—"}
+    </Typography>
+  </Stack>
+);
+
+export default function ListAccount() {
+  const { rows, loading } = useMonthRows();
   const navigate = useNavigate();
+  const theme = useTheme();
+  const desktop = useMediaQuery(theme.breakpoints.up("md"));
 
-  const handleAddRow = () => {
-    navigate("/account/new");
-  };
+  const years = useMemo(
+    () => [...new Set(rows.map((r) => r.id.slice(0, 4)))].sort((a, b) => b - a),
+    [rows]
+  );
+  const [picked, setPicked] = useState(null);
+  const year = picked ?? years[0] ?? ALL;
 
-  // Extract unique years from the data
-  const availableYears = useMemo(() => {
-    const years = rows
-      .map((row) => {
-        const monthYear = row.monthYear;
-        if (monthYear) {
-          // Extract year from "April 2025" format
-          const yearMatch = monthYear.match(/\d{4}/);
-          return yearMatch ? yearMatch[0] : null;
-        }
-        return null;
-      })
-      .filter((year) => year !== null);
+  // Newest month first
+  const shown = useMemo(
+    () => rows.filter((r) => year === ALL || r.id.startsWith(year)).slice().reverse(),
+    [rows, year]
+  );
+  const totals = shown.reduce(
+    (t, r) => ({
+      income: t.income + r.cumulativeIncome,
+      expense: t.expense + r.cumulativeExpense,
+      investment: t.investment + r.cumulativeInvestment,
+    }),
+    { income: 0, expense: 0, investment: 0 }
+  );
 
-    return [...new Set(years)].sort((a, b) => b - a);
-  }, [rows]);
+  if (loading) return <PageSkeleton tiles={4} />;
 
-  const filteredRows = useMemo(() => {
-    const filtered = rows.filter((row) => {
-      if (!selectedYear) return true;
-      const monthYear = row.monthYear;
-      if (monthYear) {
-        const yearMatch = monthYear.match(/\d{4}/);
-        return yearMatch && yearMatch[0] === selectedYear;
-      }
-      return false;
-    });
-
-    // Sort by month chronologically
-    return filtered.sort((a, b) => {
-      const monthOrder = [
-        "January",
-        "February",
-        "March",
-        "April",
-        "May",
-        "June",
-        "July",
-        "August",
-        "September",
-        "October",
-        "November",
-        "December",
-      ];
-
-      const getMonthIndex = (monthYear) => {
-        if (!monthYear) return -1;
-        const monthName = monthYear.split(" ")[0];
-        return monthOrder.indexOf(monthName);
-      };
-
-      const aMonthIndex = getMonthIndex(a.monthYear);
-      const bMonthIndex = getMonthIndex(b.monthYear);
-
-      return aMonthIndex - bMonthIndex;
-    });
-  }, [rows, selectedYear]);
-
-  const handleYearChange = (event) => {
-    setSelectedYear(event.target.value);
-  };
-
-  useEffect(() => {
-    return fetchRowsData(setRows, setIsLoading);
-  }, []);
-
-  // Set default year to current year if available, else ''
-  useEffect(() => {
-    if (availableYears.length > 0) {
-      if (availableYears.includes(currentYear)) {
-        setSelectedYear(currentYear);
-      } else {
-        setSelectedYear("");
-      }
-    }
-  }, [availableYears]);
-
-  // Reset selectedYear if it is not in availableYears (but only if not just set above)
-  useEffect(() => {
-    if (selectedYear && !availableYears.includes(selectedYear)) {
-      setSelectedYear("");
-    }
-  }, [availableYears, selectedYear]);
+  const newButton = (
+    <Button component={RouterLink} to="/account/new" variant="contained" startIcon={<AddIcon />}>
+      New month
+    </Button>
+  );
 
   return (
-    <div className="flex flex-col">
-      <label className="text-xl font-bold">
-        Track your expenses & investments
-      </label>
-      <label className="text-gray-400 mt-2">
-        Add your monthly income, expenses, and investments to see how much
-        you&apos;re saving. We&apos;ll use this information to help you track
-        spending, set budgets, and analyze investment performance.
-      </label>
-
-      {/* Year Filter */}
-      <div className="mt-6 mb-4 w-48">
-        <FormControl fullWidth size="small">
-          <InputLabel id="year-filter-label">Filter by Year</InputLabel>
-          <Select
-            labelId="year-filter-label"
-            value={selectedYear}
-            label="Filter by Year"
-            onChange={handleYearChange}
-          >
-            <MenuItem value="">All Years</MenuItem>
-            {availableYears.map((year) => (
-              <MenuItem key={year} value={year}>
-                {year}
-              </MenuItem>
-            ))}
-          </Select>
-        </FormControl>
-      </div>
-
-      <DataGrid
-        className="mt-4"
-        loading={isLoading}
-        rows={filteredRows}
-        columns={columns}
-        initialState={{
-          pagination: { paginationModel: { pageSize: 12 } },
-        }}
-        pageSizeOptions={[10, 12]}
-        onRowClick={(params) => {
-          navigate(`/account/${params.id}`);
-        }}
-        sx={{ cursor: "pointer" }}
+    <>
+      <PageHeader
+        title="Months"
+        subtitle="Each month's income, spending and investments."
+        actions={newButton}
       />
-      <div className="mt-4 w-[40%">
-        <Button
-          variant="contained"
-          color="success"
-          size="small"
-          onClick={handleAddRow}
-          sx={{
-            borderRadius: "10px",
-            padding: "8px 20px",
 
-            fontWeight: "bold",
-            boxShadow: "0px 4px 6px rgba(0, 0, 0, 0.1)",
-            transition: "0.3s",
-            "&:hover": {
-              backgroundColor: "success", // Darker blue on hover
-              boxShadow: "0px 6px 10px rgba(0, 0, 0, 0.15)",
-            },
-          }}
-        >
-          + Add new month
-        </Button>
-      </div>
-    </div>
+      {!rows.length ? (
+        <Card>
+          <EmptyState
+            icon={<ReceiptLongOutlinedIcon />}
+            title="No months yet"
+            description="Add a month to start tracking where your money goes."
+            action={newButton}
+          />
+        </Card>
+      ) : (
+        <>
+          <Stack direction="row" spacing={1} sx={{ mb: 2, flexWrap: "wrap", rowGap: 1 }} role="group" aria-label="Year">
+            {years.map((y) => (
+              <Chip
+                key={y}
+                label={y}
+                onClick={() => setPicked(y)}
+                color={year === y ? "primary" : "default"}
+                variant={year === y ? "filled" : "outlined"}
+                aria-pressed={year === y}
+              />
+            ))}
+            <Chip
+              label="All years"
+              onClick={() => setPicked(ALL)}
+              color={year === ALL ? "primary" : "default"}
+              variant={year === ALL ? "filled" : "outlined"}
+              aria-pressed={year === ALL}
+            />
+          </Stack>
+
+          <Grid container spacing={2} sx={{ mb: 3 }}>
+            {[
+              { label: "Income", value: totals.income, accent: "income" },
+              { label: "Spending", value: totals.expense, accent: "expense" },
+              { label: "Invested", value: totals.investment, accent: "investment" },
+              { label: "Saved", value: totals.income - totals.expense, accent: "primary" },
+            ].map((t) => (
+              <Grid key={t.label} size={{ xs: 6, md: 3 }}>
+                <StatTile
+                  label={`${t.label}${year === ALL ? "" : ` in ${year}`}`}
+                  value={convertToInr(t.value, { decimals: 0 })}
+                  accent={t.accent}
+                />
+              </Grid>
+            ))}
+          </Grid>
+
+          {desktop ? (
+            <Card>
+              <Table>
+                <TableHead>
+                  <TableRow>
+                    <TableCell>Month</TableCell>
+                    <TableCell align="right">Income</TableCell>
+                    <TableCell align="right">Spending</TableCell>
+                    <TableCell align="right">Invested</TableCell>
+                    <TableCell align="right">Saved</TableCell>
+                    <TableCell>Savings rate</TableCell>
+                    <TableCell padding="checkbox" />
+                  </TableRow>
+                </TableHead>
+                <TableBody>
+                  {shown.map((row) => (
+                    <TableRow
+                      key={row.id}
+                      hover
+                      onClick={() => navigate(`/account/${row.id}`)}
+                      sx={{ cursor: "pointer", "&:last-child td": { border: 0 } }}
+                    >
+                      <TableCell>
+                        <Typography
+                          component={RouterLink}
+                          to={`/account/${row.id}`}
+                          onClick={(e) => e.stopPropagation()}
+                          sx={{ fontWeight: 600, color: "text.primary", textDecoration: "none" }}
+                        >
+                          {monthShortLabel(row.id)}
+                        </Typography>
+                      </TableCell>
+                      <TableCell align="right">
+                        <Money value={row.cumulativeIncome} type="income" />
+                      </TableCell>
+                      <TableCell align="right">
+                        <Money value={row.cumulativeExpense} type="expense" />
+                      </TableCell>
+                      <TableCell align="right">
+                        <Money value={row.cumulativeInvestment} type="investment" />
+                      </TableCell>
+                      <TableCell align="right">
+                        <Money value={saved(row)} />
+                      </TableCell>
+                      <TableCell>
+                        <SavingsBar row={row} />
+                      </TableCell>
+                      <TableCell padding="checkbox">
+                        <ChevronRightIcon color="action" />
+                      </TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            </Card>
+          ) : (
+            <Stack spacing={1.5}>
+              {shown.map((row) => (
+                <Card
+                  key={row.id}
+                  component={RouterLink}
+                  to={`/account/${row.id}`}
+                  sx={{ p: 2, textDecoration: "none", display: "block" }}
+                >
+                  <Stack direction="row" sx={{ justifyContent: "space-between", alignItems: "center", mb: 1 }}>
+                    <Typography variant="subtitle1">{monthShortLabel(row.id)}</Typography>
+                    <Money value={saved(row)} />
+                  </Stack>
+                  <Stack direction="row" spacing={2} sx={{ mb: 1, flexWrap: "wrap" }}>
+                    <Box>
+                      <Typography variant="caption" color="text.secondary" display="block">
+                        Income
+                      </Typography>
+                      <Money value={row.cumulativeIncome} type="income" sx={{ fontSize: "0.875rem" }} />
+                    </Box>
+                    <Box>
+                      <Typography variant="caption" color="text.secondary" display="block">
+                        Spending
+                      </Typography>
+                      <Money value={row.cumulativeExpense} type="expense" sx={{ fontSize: "0.875rem" }} />
+                    </Box>
+                    <Box>
+                      <Typography variant="caption" color="text.secondary" display="block">
+                        Invested
+                      </Typography>
+                      <Money value={row.cumulativeInvestment} type="investment" sx={{ fontSize: "0.875rem" }} />
+                    </Box>
+                  </Stack>
+                  <SavingsBar row={row} />
+                </Card>
+              ))}
+            </Stack>
+          )}
+        </>
+      )}
+    </>
   );
 }

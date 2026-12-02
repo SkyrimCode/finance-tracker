@@ -1,580 +1,317 @@
+import { useEffect, useState } from "react";
+import { useNavigate, useParams } from "react-router-dom";
 import { Form, Field, useFormState } from "react-final-form";
 import { FieldArray } from "react-final-form-arrays";
 import arrayMutators from "final-form-arrays";
-import { Button, IconButton } from "@mui/material";
-import DeleteIcon from "@mui/icons-material/Delete";
-import { useNavigate, useParams } from "react-router-dom";
+import {
+  Box,
+  Button,
+  Card,
+  CardHeader,
+  Divider,
+  Grid,
+  IconButton,
+  InputAdornment,
+  MenuItem,
+  Paper,
+  Stack,
+  TextField,
+  Tooltip,
+  Typography,
+} from "@mui/material";
+import AddIcon from "@mui/icons-material/Add";
+import DeleteOutlineIcon from "@mui/icons-material/DeleteOutline";
+import SearchOffIcon from "@mui/icons-material/SearchOff";
+import PageHeader from "../ui/PageHeader";
+import EmptyState from "../ui/EmptyState";
+import Money from "../ui/Money";
+import { PageSkeleton } from "../ui/Loading";
 import { useToast } from "../../context/ToastContext";
-import { useEffect, useState } from "react";
-import LoadingSpinner from "../custom/LoadingSpinner";
 import { fetchAccountRecord, saveMonth } from "../utils/Fetcher";
-import { categoriesFor } from "../../data/categories";
+import { categoriesFor, categoryIcon, INVESTMENT_TYPES } from "../../data/categories";
+import { sumAmounts } from "../../utils/genericUtils";
+import { MonthYearPicker } from "../custom/InputFields";
 
-import { CustomSelect, MonthYearPicker } from "../custom/InputFields";
-import CustomBreadcrumbs from "../custom/Breadcrumbs";
-import { ExpandLess, ExpandMore } from "@mui/icons-material";
+const SECTIONS = [
+  {
+    type: "income",
+    title: "Income",
+    hint: "After tax",
+    addLabel: "Add income",
+    notePlaceholder: "e.g. Salary credit",
+  },
+  {
+    type: "expense",
+    title: "Spending",
+    hint: "Everything that went out",
+    addLabel: "Add expense",
+    notePlaceholder: "e.g. Groceries at Blinkit",
+  },
+  {
+    type: "investment",
+    title: "Investments",
+    hint: "SIPs, stocks, gold, deposits",
+    addLabel: "Add investment",
+    notePlaceholder: "e.g. NIFTY 50 index fund",
+  },
+];
 
-const ChevronComponent = ({ isOpen, toggle }) => {
+const NEW_ROW = { remarks: "", amount: "" };
+
+// Amounts are kept as plain digits; shown with Indian grouping once the
+// field loses focus.
+const parseAmount = (value) => String(value ?? "").replace(/[^\d.]/g, "");
+const formatAmount = (value) => {
+  if (value === undefined || value === null || value === "") return "";
+  const [whole, fraction] = String(value).split(".");
+  const grouped = Number(whole || 0).toLocaleString("en-IN");
+  return fraction !== undefined ? `${grouped}.${fraction}` : grouped;
+};
+
+const stamp = (form, name) => form.change(`${name}.timestamp`, new Date().toISOString());
+
+const AmountField = ({ name, label, currency = "₹", form, onEnter, autoFocus, required }) => (
+  <Field
+    name={name}
+    parse={parseAmount}
+    validate={required ? (v) => (v ? undefined : "Required") : undefined}
+  >
+    {({ input, meta }) => (
+      <TextField
+        {...input}
+        // Plain digits while typing; grouped (1,45,000) otherwise
+        value={meta.active ? (input.value ?? "") : formatAmount(input.value)}
+        onChange={(e) => {
+          input.onChange(e);
+          stamp(form, name.slice(0, name.lastIndexOf(".")));
+        }}
+        label={label}
+        fullWidth
+        autoFocus={autoFocus}
+        inputMode="decimal"
+        error={Boolean(meta.touched && meta.error)}
+        helperText={meta.touched && meta.error ? meta.error : undefined}
+        onKeyDown={(e) => {
+          if (e.key === "Enter") {
+            e.preventDefault();
+            onEnter();
+          }
+        }}
+        slotProps={{
+          input: {
+            startAdornment: <InputAdornment position="start">{currency}</InputAdornment>,
+          },
+          htmlInput: { inputMode: "decimal", autoComplete: "off" },
+        }}
+      />
+    )}
+  </Field>
+);
+
+const NoteField = ({ name, placeholder, form, onEnter }) => (
+  <Field name={`${name}.remarks`}>
+    {({ input }) => (
+      <TextField
+        {...input}
+        onChange={(e) => {
+          input.onChange(e);
+          stamp(form, name);
+        }}
+        label="Note"
+        placeholder={placeholder}
+        fullWidth
+        onKeyDown={(e) => {
+          if (e.key === "Enter") {
+            e.preventDefault();
+            onEnter();
+          }
+        }}
+        slotProps={{ htmlInput: { autoComplete: "off" } }}
+      />
+    )}
+  </Field>
+);
+
+// Category picker; "Auto" lets the app guess from the note on save
+const CategoryField = ({ name, type }) => (
+  <Field name={`${name}.category`}>
+    {({ input }) => (
+      <TextField {...input} select label="Category" fullWidth>
+        <MenuItem value="">
+          <em>Auto (from note)</em>
+        </MenuItem>
+        {categoriesFor(type).map((category) => (
+          <MenuItem key={category} value={category}>
+            {categoryIcon(category)}&nbsp;&nbsp;{category}
+          </MenuItem>
+        ))}
+      </TextField>
+    )}
+  </Field>
+);
+
+const InvestmentTypeField = ({ name }) => (
+  <Field name={`${name}.type`} validate={(v) => (v ? undefined : "Required")}>
+    {({ input, meta }) => (
+      <TextField
+        {...input}
+        select
+        label="Type"
+        fullWidth
+        error={Boolean(meta.touched && meta.error)}
+        helperText={meta.touched && meta.error ? meta.error : undefined}
+      >
+        {INVESTMENT_TYPES.map((t) => (
+          <MenuItem key={t.value} value={t.value}>
+            {t.label}
+          </MenuItem>
+        ))}
+      </TextField>
+    )}
+  </Field>
+);
+
+const Section = ({ section, form, focusName, setFocusName }) => {
+  const { values } = useFormState({ subscription: { values: true } });
+  const { type, title, hint, addLabel, notePlaceholder } = section;
+  const items = values[type] || [];
+  const isUs = (index) => Boolean(items[index]?.type?.startsWith("us"));
+
   return (
-    <div onClick={toggle} className="pb-2">
-      {isOpen ? (
-        <ExpandLess fontSize="small" />
-      ) : (
-        <ExpandMore fontSize="small" />
-      )}
-    </div>
+    <Card>
+      <CardHeader
+        title={title}
+        subheader={hint}
+        action={<Money value={sumAmounts(items)} type={type} sx={{ fontSize: "1rem" }} />}
+        slotProps={{ title: { variant: "h6", component: "h2" } }}
+        sx={{ "& .MuiCardHeader-action": { alignSelf: "center", m: 0 } }}
+      />
+      <Divider />
+      <FieldArray name={type}>
+        {({ fields }) => {
+          const addRow = () => {
+            setFocusName(`${type}[${fields.length}]`);
+            fields.push(type === "investment" ? { ...NEW_ROW, type: "" } : { ...NEW_ROW });
+          };
+          return (
+            <Box sx={{ p: 2 }}>
+              <Stack spacing={2} divider={<Divider flexItem sx={{ display: { md: "none" } }} />}>
+                {fields.map((name, index) => (
+                  <Grid key={name} container spacing={1.5} sx={{ alignItems: "flex-start" }}>
+                    {type === "investment" ? (
+                      <>
+                        <Grid size={{ xs: 12, sm: 6, md: isUs(index) ? 2.5 : 3 }}>
+                          <InvestmentTypeField name={name} />
+                        </Grid>
+                        {isUs(index) && (
+                          <Grid size={{ xs: 12, sm: 6, md: 2 }}>
+                            <AmountField
+                              name={`${name}.usdAmount`}
+                              label="Amount (USD)"
+                              currency="$"
+                              form={form}
+                              onEnter={addRow}
+                              required
+                            />
+                          </Grid>
+                        )}
+                        <Grid size={{ xs: 12, sm: 6, md: isUs(index) ? 2.5 : 3 }}>
+                          <AmountField
+                            name={`${name}.amount`}
+                            label={isUs(index) ? "Amount (₹ equivalent)" : "Amount"}
+                            form={form}
+                            onEnter={addRow}
+                            autoFocus={focusName === name}
+                            required
+                          />
+                        </Grid>
+                        <Grid size={{ xs: 10, sm: isUs(index) ? 5 : 11, md: isUs(index) ? 4 : 5 }}>
+                          <NoteField name={name} placeholder={notePlaceholder} form={form} onEnter={addRow} />
+                        </Grid>
+                      </>
+                    ) : (
+                      <>
+                        <Grid size={{ xs: 12, sm: 4, md: 3 }}>
+                          <AmountField
+                            name={`${name}.amount`}
+                            label="Amount"
+                            form={form}
+                            onEnter={addRow}
+                            autoFocus={focusName === name}
+                          />
+                        </Grid>
+                        <Grid size={{ xs: 12, sm: 8, md: 5 }}>
+                          <NoteField name={name} placeholder={notePlaceholder} form={form} onEnter={addRow} />
+                        </Grid>
+                        <Grid size={{ xs: 10, md: 3 }}>
+                          <CategoryField name={name} type={type} />
+                        </Grid>
+                      </>
+                    )}
+                    <Grid size={{ xs: 2, sm: 1 }} sx={{ display: "flex", justifyContent: "flex-end" }}>
+                      <Tooltip title="Remove">
+                        <IconButton
+                          aria-label={`Remove ${title.toLowerCase()} row ${index + 1}`}
+                          onClick={() => fields.remove(index)}
+                        >
+                          <DeleteOutlineIcon />
+                        </IconButton>
+                      </Tooltip>
+                    </Grid>
+                  </Grid>
+                ))}
+              </Stack>
+              {fields.length === 0 && (
+                <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>
+                  Nothing added yet.
+                </Typography>
+              )}
+              <Button startIcon={<AddIcon />} onClick={addRow} sx={{ mt: fields.length ? 2 : 0 }}>
+                {addLabel}
+              </Button>
+            </Box>
+          );
+        }}
+      </FieldArray>
+    </Card>
   );
 };
 
-// Category picker; "Auto" lets the app guess from the remarks on save
-const CategoryField = ({ name, type }) => (
-  <div className="flex flex-col lg:w-1/4">
-    <label className="my-2 text-sm font-semibold">Category</label>
-    <Field
-      name={`${name}.category`}
-      component="select"
-      className="w-full p-2 border border-gray-300 rounded-md bg-white text-sm focus:outline-none focus:ring-2 focus:ring-blue-400"
-    >
-      <option value="">Auto (from remarks)</option>
-      {categoriesFor(type).map((category) => (
-        <option key={category} value={category}>
-          {category}
-        </option>
-      ))}
-    </Field>
-  </div>
-);
-
-const FormLayout = ({ form, submitting }) => {
-  const { values } = useFormState();
-  const stockOptions = [
-    { label: "US Stock", value: "usStock" },
-    { label: "US Bond", value: "usBond" },
-    { label: "Indian Stock", value: "indStock" },
-    { label: "Indian Bond", value: "indBond" },
-    { label: "Gold", value: "gold" },
-    { label: "Fixed", value: "fixed" },
-    { label: "Others", value: "others" },
-  ];
-  const isUSInvestment = (index) => {
-    return Boolean(values.investment?.[index]?.type?.includes("us"));
-  };
-  const getSelectBoxOption = (val) => {
-    switch (val) {
-      case "usStock":
-        return { label: "US Stock", value: "usStock" };
-      case "usBond":
-        return { label: "US Bond", value: "usBond" };
-      case "indStock":
-        return { label: "Indian Stock", value: "indStock" };
-      case "indBond":
-        return { label: "Indian Bond", value: "indBond" };
-      case "gold":
-        return { label: "Gold", value: "gold" };
-      case "fixed":
-        return { label: "Fixed", value: "fixed" };
-      case "others":
-        return { label: "Others", value: "others" };
-      default:
-        return null;
-    }
-  };
-  const handleFieldChange = (form, name) => {
-    const currentTime = new Date().toISOString();
-    form.change(`${name}.timestamp`, currentTime);
-  };
-
-  const required = (value) => (value ? undefined : "Amount is required");
-  const [isOpenIncomeTab, setIsOpenIncomeTab] = useState(true);
-  const [isOpenExpenseTab, setIsOpenExpenseTab] = useState(true);
-  const [isOpenInvestmentTab, setisOpenInvestmentTab] = useState(
-    (values.investment || []).length > 0
-  );
-
+// Bar pinned to the bottom of the screen with the month's net and Save.
+const SaveBar = ({ submitting, onCancel, isUpdate }) => {
+  const { values } = useFormState({ subscription: { values: true } });
+  const net = sumAmounts(values.income) - sumAmounts(values.expense);
   return (
-    <div className="flex flex-col gap-7">
-      <div className="flex flex-col gap-2">
-        <label className="mt-4 font-semibold border-b border-gray-200 pb-2">
-          Time Period
-        </label>
-        <div className="mt-2">
-          <MonthYearPicker name="monthYear" />
-        </div>
-      </div>
-
-      <div className="flex flex-col gap-2 bg-white rounded-xl shadow-md overflow-hidden py-1 px-6 border border-gray-200">
-        <div
-          className="flex justify-between items-center py-2"
-          onClick={() => setIsOpenIncomeTab((prev) => !prev)}
-        >
-          <label className="font-semibold">Income (after tax)</label>
-          <ChevronComponent isOpen={isOpenIncomeTab} />
-        </div>
-        <div className={`${isOpenIncomeTab ? "block" : "hidden"}`}>
-          <FieldArray name="income">
-            {({ fields }) => (
-              <div>
-                {fields.map((name, index) => (
-                  <div
-                    key={name}
-                    className="mb-4 relative bg-white border border-gray-200 rounded-lg p-4 w-full"
-                  >
-                    <div className=" flex flex-col lg:flex-row lg:gap-8">
-                      {/* Amount Field */}
-                      <div className="flex flex-col lg:w-1/3">
-                        <label className="my-2 text-sm font-semibold">
-                          Amount
-                        </label>
-
-                        <Field name={`${name}.amount`}>
-                          {({ input, meta }) => (
-                            <div>
-                              <input
-                                {...input}
-                                type="number"
-                                placeholder="Enter income eg: Rs.1000"
-                                className={`w-full p-2 border ${
-                                  meta.error && meta.touched
-                                    ? "border-red-500"
-                                    : "border-gray-300"
-                                } rounded-md focus:outline-none focus:ring-2 focus:ring-blue-400 text-sm`}
-                                onWheel={(e) => e.target.blur()}
-                                onKeyDown={(e) => {
-                                  if (e.key === "Enter") {
-                                    e.preventDefault();
-                                    fields.push({
-                                      type: "",
-                                      amount: undefined,
-                                    });
-                                  }
-                                }}
-                                onChange={(e) => {
-                                  input.onChange(e);
-                                  handleFieldChange(form, name);
-                                }}
-                              />
-                              {meta.error && meta.touched && (
-                                <span className="text-red-500 text-xs">
-                                  {meta.error}
-                                </span>
-                              )}
-                            </div>
-                          )}
-                        </Field>
-                      </div>
-
-                      {/* Remarks Field */}
-                      <div className="flex flex-col lg:w-1/3">
-                        <label className="my-2 text-sm font-semibold">
-                          Remarks
-                        </label>
-                        <Field name={`${name}.remarks`}>
-                          {({ input }) => (
-                            <input
-                              {...input}
-                              type="text"
-                              placeholder="Enter income type eg: Salary credit"
-                              className="w-full p-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-400 text-sm"
-                              onKeyDown={(e) => {
-                                if (e.key === "Enter") {
-                                  e.preventDefault(); // Prevent form submission
-                                  fields.push({ type: "", amount: undefined });
-                                }
-                              }}
-                              onChange={(e) => {
-                                input.onChange(e);
-                                handleFieldChange(form, name);
-                              }}
-                            />
-                          )}
-                        </Field>
-                      </div>
-                      <CategoryField name={name} type="income" />
-                      <Field name={`${name}.timestamp`}>
-                        {({ input }) => (
-                          <input
-                            {...input}
-                            type="text"
-                            readOnly
-                            className="hidden"
-                          />
-                        )}
-                      </Field>
-                    </div>
-                    <div className="absolute top-0 right-0 m-1 mt-2">
-                      <IconButton
-                        color="error"
-                        onClick={() => fields.remove(index)}
-                      >
-                        <DeleteIcon fontSize="small" />
-                      </IconButton>
-                    </div>
-                  </div>
-                ))}
-                <div className="py-4">
-                  <Button
-                    size="small"
-                    onClick={() => fields.push({ type: "", amount: undefined })}
-                    sx={{
-                      padding: "2px 30px",
-                      fontSize: "0.75rem",
-                      minWidth: "auto",
-                      height: "28px",
-                      borderRadius: "6px",
-                      textTransform: "none",
-                      fontWeight: "bold",
-                      backgroundColor: "#E8EDF2",
-                      color: "#000",
-                      "&:hover": {
-                        backgroundColor: "#bdbdbd",
-                      },
-                    }}
-                  >
-                    + Add Income
-                  </Button>
-                </div>
-              </div>
-            )}
-          </FieldArray>
-        </div>
-      </div>
-      <div className="flex flex-col gap-2 bg-white rounded-xl shadow-md overflow-hidden py-1 px-6 border border-gray-200">
-        <div
-          className="flex justify-between items-center py-2"
-          onClick={() => setIsOpenExpenseTab((prev) => !prev)}
-        >
-          <label className="font-semibold">Monthly Expenses</label>
-          <ChevronComponent isOpen={isOpenExpenseTab} />
-        </div>
-        <div className={`${isOpenExpenseTab ? "block" : "hidden"}`}>
-          <FieldArray name="expense">
-            {({ fields }) => (
-              <div>
-                {fields.map((name, index) => (
-                  <div
-                    key={name}
-                    className="relative bg-white border border-gray-200 rounded-lg p-4 mb-4"
-                  >
-                    <div className="flex flex-col lg:flex-row lg:gap-8">
-                      <div className="flex flex-col lg:w-1/3">
-                        <label className="my-2 text-sm font-semibold">
-                          Amount
-                        </label>
-                        <Field name={`${name}.amount`}>
-                          {({ input, meta }) => (
-                            <div>
-                              <input
-                                {...input}
-                                type="number"
-                                placeholder="Enter expense eg: Rs.1000"
-                                className={`w-full p-2 border ${
-                                  meta.error && meta.touched
-                                    ? "border-red-500"
-                                    : "border-gray-300"
-                                } rounded-md focus:outline-none focus:ring-2 focus:ring-blue-400 text-sm`}
-                                onWheel={(e) => e.target.blur()}
-                                onChange={(e) => {
-                                  input.onChange(e);
-                                  handleFieldChange(form, name);
-                                }}
-                                onKeyDown={(e) => {
-                                  if (e.key === "Enter") {
-                                    e.preventDefault();
-                                    fields.push({
-                                      type: "",
-                                      amount: undefined,
-                                    });
-                                  }
-                                }}
-                              />
-                              {meta.error && meta.touched && (
-                                <span className="text-red-500 text-xs">
-                                  {meta.error}
-                                </span>
-                              )}
-                            </div>
-                          )}
-                        </Field>
-                      </div>
-                      <div className="flex flex-col lg:w-1/3">
-                        <label className="my-2 text-sm font-semibold">
-                          Remarks
-                        </label>
-                        <Field name={`${name}.remarks`}>
-                          {({ input }) => (
-                            <input
-                              {...input}
-                              type="text"
-                              placeholder="Enter expense type eg: Food"
-                              className="w-full p-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-400 text-sm"
-                              onKeyDown={(e) => {
-                                if (e.key === "Enter") {
-                                  e.preventDefault(); // Prevent form submission
-                                  fields.push({ type: "", amount: undefined });
-                                }
-                              }}
-                              onChange={(e) => {
-                                input.onChange(e);
-                                handleFieldChange(form, name);
-                              }}
-                            />
-                          )}
-                        </Field>
-                        <Field name={`${name}.timestamp`}>
-                          {({ input }) => (
-                            <input
-                              {...input}
-                              type="text"
-                              readOnly
-                              className="hidden"
-                            />
-                          )}
-                        </Field>
-                      </div>
-                      <CategoryField name={name} type="expense" />
-                    </div>
-                    <div className="absolute top-0 right-0 m-1 mt-2">
-                      <IconButton
-                        color="error"
-                        onClick={() => fields.remove(index)}
-                        sx={{
-                          width: "18px",
-                          height: "18px",
-                          padding: "2px",
-                        }}
-                      >
-                        <DeleteIcon fontSize="small" />
-                      </IconButton>
-                    </div>
-                  </div>
-                ))}
-                <div className="py-4">
-                  <Button
-                    size="small"
-                    onClick={() => fields.push({ type: "", amount: undefined })}
-                    sx={{
-                      padding: "2px 30px",
-                      fontSize: "0.75rem",
-                      minWidth: "auto",
-                      height: "28px",
-                      borderRadius: "6px",
-                      textTransform: "none",
-                      fontWeight: "bold",
-                      backgroundColor: "#E8EDF2",
-                      color: "#000",
-                      "&:hover": {
-                        backgroundColor: "#bdbdbd",
-                      },
-                    }}
-                  >
-                    + Add Expense
-                  </Button>
-                </div>
-              </div>
-            )}
-          </FieldArray>
-        </div>
-      </div>
-      <div className="flex flex-col gap-2 bg-white rounded-xl shadow-md py-1 px-6 border border-gray-200 overflow-visible relative">
-        <div
-          className="flex justify-between items-center py-2"
-          onClick={() => setisOpenInvestmentTab((prev) => !prev)}
-        >
-          <label className="font-semibold">Investments</label>
-          <ChevronComponent isOpen={isOpenInvestmentTab} />
-        </div>
-        <div className={`${isOpenInvestmentTab ? "block" : "hidden"}`}>
-          <FieldArray name="investment">
-            {({ fields }) => (
-              <div>
-                {fields.map((name, index) => (
-                  <div
-                    key={name}
-                    className="relative bg-white border border-gray-200 rounded-lg p-4 mb-4"
-                  >
-                    <div className="flex flex-col lg:flex-row lg:gap-8">
-                      <div className="flex flex-col lg:w-1/7">
-                        <label className="my-2 text-sm font-semibold">
-                          Type
-                        </label>
-                        <CustomSelect
-                          name={`${name}.type`}
-                          options={stockOptions}
-                          initialSelected={getSelectBoxOption(
-                            values.investment?.[index]?.type
-                          )}
-                        />
-                      </div>
-                      {isUSInvestment(index) ? (
-                        <div className="flex flex-col lg:w-1/4">
-                          <label className="my-2 text-sm font-semibold">
-                            Amount (in USD)
-                          </label>
-                          <Field name={`${name}.usdAmount`} validate={required}>
-                            {({ input, meta }) => (
-                              <div>
-                                <input
-                                  {...input}
-                                  type="number"
-                                  placeholder="Enter USD amount eg: $100"
-                                  className={`w-full p-2 border ${
-                                    meta.error && meta.touched
-                                      ? "border-red-500"
-                                      : "border-gray-300"
-                                  } rounded-md focus:outline-none focus:ring-2 focus:ring-blue-400 text-sm`}
-                                  onWheel={(e) => e.target.blur()}
-                                  onChange={(e) => {
-                                    input.onChange(e);
-                                    handleFieldChange(form, name);
-                                  }}
-                                  onKeyDown={(e) => {
-                                    if (e.key === "Enter") {
-                                      e.preventDefault();
-                                      fields.push({
-                                        type: "",
-                                        amount: undefined,
-                                      });
-                                    }
-                                  }}
-                                />
-                                {meta.error && meta.touched && (
-                                  <span className="text-red-500 text-xs">
-                                    {meta.error}
-                                  </span>
-                                )}
-                              </div>
-                            )}
-                          </Field>
-                        </div>
-                      ) : (
-                        <></>
-                      )}
-                      <div className="flex flex-col lg:w-1/4">
-                        <label className="my-2 text-sm font-semibold">
-                          Amount
-                        </label>
-                        <Field name={`${name}.amount`} validate={required}>
-                          {({ input, meta }) => (
-                            <div>
-                              <input
-                                {...input}
-                                type="number"
-                                placeholder="Enter INR equivalent: Rs.8800"
-                                className={`w-full p-2 border ${
-                                  meta.error && meta.touched
-                                    ? "border-red-500"
-                                    : "border-gray-300"
-                                } rounded-md focus:outline-none focus:ring-2 focus:ring-blue-400 text-sm`}
-                                onChange={(e) => {
-                                  input.onChange(e);
-                                  handleFieldChange(form, name);
-                                }}
-                                onKeyDown={(e) => {
-                                  if (e.key === "Enter") {
-                                    e.preventDefault();
-                                    fields.push({
-                                      type: "",
-                                      amount: undefined,
-                                    });
-                                  }
-                                }}
-                              />
-                              {meta.error && meta.touched && (
-                                <span className="text-red-500 text-xs">
-                                  {meta.error}
-                                </span>
-                              )}
-                            </div>
-                          )}
-                        </Field>
-                      </div>
-
-                      <div className="flex flex-col lg:w-1/4">
-                        <label className="my-2 text-sm font-semibold">
-                          Remarks
-                        </label>
-                        <Field name={`${name}.remarks`}>
-                          {({ input }) => (
-                            <input
-                              {...input}
-                              type="text"
-                              placeholder="Enter investment details eg: NIFTY 50"
-                              className="w-full p-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-400 text-sm"
-                              onKeyDown={(e) => {
-                                if (e.key === "Enter") {
-                                  e.preventDefault(); // Prevent form submission
-                                  fields.push({ type: "", amount: undefined });
-                                }
-                              }}
-                              onChange={(e) => {
-                                input.onChange(e);
-                                handleFieldChange(form, name);
-                              }}
-                            />
-                          )}
-                        </Field>
-                        <Field name={`${name}.timestamp`}>
-                          {({ input }) => (
-                            <input
-                              {...input}
-                              type="text"
-                              readOnly
-                              className="hidden"
-                            />
-                          )}
-                        </Field>
-                      </div>
-                    </div>
-                    <div className="absolute top-0 right-0 m-1 mt-2">
-                      <IconButton
-                        color="error"
-                        onClick={() => fields.remove(index)}
-                      >
-                        <DeleteIcon fontSize="small" />
-                      </IconButton>
-                    </div>
-                  </div>
-                ))}
-                <div className="py-4">
-                  <Button
-                    size="small"
-                    onClick={() => fields.push({ type: "", amount: undefined })}
-                    sx={{
-                      marginTop: "10px",
-                      padding: "2px 30px",
-                      fontSize: "0.75rem",
-                      minWidth: "auto",
-                      height: "28px",
-                      borderRadius: "6px",
-                      textTransform: "none",
-                      fontWeight: "bold",
-                      backgroundColor: "#E8EDF2",
-                      color: "#000",
-                      "&:hover": {
-                        backgroundColor: "#bdbdbd",
-                      },
-                    }}
-                  >
-                    + Add Investment
-                  </Button>
-                </div>
-              </div>
-            )}
-          </FieldArray>
-        </div>
-      </div>
-      <div className="flex justify-start pb-10 ml-2">
-        <Button
-          type="submit"
-          disabled={submitting}
-          variant="contained"
-          color="primary"
-          className="mt-4"
-        >
-          Submit
-        </Button>
-      </div>
-    </div>
+    <Paper
+      elevation={0}
+      sx={{
+        position: "sticky",
+        bottom: { xs: 72, md: 16 },
+        mt: 3,
+        p: 1.5,
+        pl: 2.5,
+        border: 1,
+        borderColor: "divider",
+        display: "flex",
+        alignItems: "center",
+        gap: 1,
+        zIndex: 2,
+        boxShadow: (t) => (t.palette.mode === "dark" ? "0 8px 24px #0008" : "0 8px 24px #0f172a1a"),
+      }}
+    >
+      <Box sx={{ flexGrow: 1, minWidth: 0 }}>
+        <Typography variant="caption" color="text.secondary" display="block">
+          Left after spending
+        </Typography>
+        <Money value={net} sx={{ color: net < 0 ? "expense.main" : "text.primary" }} />
+      </Box>
+      <Button onClick={onCancel} color="inherit">
+        Cancel
+      </Button>
+      <Button type="submit" variant="contained" disabled={submitting}>
+        {submitting ? "Saving…" : isUpdate ? "Save changes" : "Save month"}
+      </Button>
+    </Paper>
   );
 };
 
@@ -586,7 +323,7 @@ const toFormValues = (row) => ({
   investment: row.investment,
 });
 
-// Every row with remarks needs an amount (rows without an amount are skipped
+// Every row with a note needs an amount (rows without an amount are skipped
 // on save, which would silently drop the note)
 const validateForm = (values) => {
   const errors = {};
@@ -606,8 +343,9 @@ const validateForm = (values) => {
 };
 
 const EMPTY_MONTH = {
-  income: [{ remarks: "", amount: undefined }],
-  expense: [{ remarks: "", amount: undefined }],
+  income: [{ ...NEW_ROW }],
+  expense: [{ ...NEW_ROW }],
+  investment: [],
 };
 
 function CreateMonth() {
@@ -617,10 +355,9 @@ function CreateMonth() {
   const isUpdate = id != null;
   // For an update, load the month from the database (not router state), so a
   // refresh can't open an empty form that would overwrite the month on submit.
-  const [initialValues, setInitialValues] = useState(
-    isUpdate ? undefined : EMPTY_MONTH
-  );
+  const [initialValues, setInitialValues] = useState(isUpdate ? undefined : EMPTY_MONTH);
   const [loadError, setLoadError] = useState(null);
+  const [focusName, setFocusName] = useState(null);
 
   useEffect(() => {
     if (!isUpdate) return;
@@ -629,7 +366,7 @@ function CreateMonth() {
       .then((record) => {
         if (!active) return;
         if (record) setInitialValues(toFormValues(record));
-        else setLoadError("This month record could not be found.");
+        else setLoadError("This month has no entries.");
       })
       .catch((error) => active && setLoadError(error.message));
     return () => {
@@ -640,65 +377,70 @@ function CreateMonth() {
   const onSubmit = async (values) => {
     try {
       const { monthKey, count } = await saveMonth(values, isUpdate ? id : null);
-      showToast(isUpdate ? "Success! Data updated." : "Success! Data saved.");
-      navigate(isUpdate && count > 0 ? `/account/${monthKey}` : "/account");
+      showToast(isUpdate ? "Month updated" : "Month saved");
+      navigate(count > 0 ? `/account/${monthKey}` : "/account");
     } catch (error) {
       showToast(error.message, "error");
     }
   };
 
-  const breadcrumbItems = isUpdate
+  const crumbs = isUpdate
     ? [
-        { label: "Back to Overview", link: "/account" },
-        { label: "View Data", link: `/account/${id}` },
-        { label: "Update", link: "" },
+        { label: "Months", to: "/account" },
+        { label: initialValues?.monthYear || "Month", to: `/account/${id}` },
+        { label: "Edit" },
       ]
-    : [
-        { label: "Back to Overview", link: "/account" },
-        { label: "Create New", link: "" },
-      ];
+    : [{ label: "Months", to: "/account" }, { label: "New month" }];
 
   if (loadError) {
     return (
-      <div className="flex flex-col gap-4">
-        <CustomBreadcrumbs items={breadcrumbItems} />
-        <p className="text-gray-500">{loadError}</p>
-      </div>
+      <>
+        <PageHeader title="Can't edit this month" crumbs={crumbs} />
+        <Card>
+          <EmptyState icon={<SearchOffIcon />} title={loadError} />
+        </Card>
+      </>
     );
   }
-  if (!initialValues) return <LoadingSpinner />;
+  if (!initialValues) return <PageSkeleton tiles={0} />;
 
   return (
-    <div className="flex flex-col">
-      <div className="mb-10">
-        <CustomBreadcrumbs items={breadcrumbItems} />
-      </div>
-      <label className="text-xl font-bold">
-        Track your expenses & investments
-      </label>
-      <label className="text-gray-400 mt-2">
-        Add your monthly income, expenses, and investments to see how much
-        you&apos;re saving. We&apos;ll use this information to help you track
-        spending, set budgets, and analyze investment performance.
-      </label>
-
+    <>
+      <PageHeader
+        title={isUpdate ? `Edit ${initialValues.monthYear}` : "New month"}
+        subtitle="Press Enter in a row to add another. Leave the category on Auto to have it picked from the note."
+        crumbs={crumbs}
+      />
       <Form
-        className="flex flex-col"
         mutators={{ ...arrayMutators }}
         initialValues={initialValues}
         validate={validateForm}
         onSubmit={onSubmit}
-        render={({ handleSubmit, pristine, form, submitting }) => (
-          <form onSubmit={handleSubmit}>
-            <FormLayout
-              pristine={pristine}
-              form={form}
+        render={({ handleSubmit, form, submitting }) => (
+          <form onSubmit={handleSubmit} noValidate>
+            <Stack spacing={2}>
+              <Box>
+                <MonthYearPicker name="monthYear" />
+              </Box>
+              {SECTIONS.map((section) => (
+                <Section
+                  key={section.type}
+                  section={section}
+                  form={form}
+                  focusName={focusName}
+                  setFocusName={setFocusName}
+                />
+              ))}
+            </Stack>
+            <SaveBar
               submitting={submitting}
+              isUpdate={isUpdate}
+              onCancel={() => navigate(isUpdate ? `/account/${id}` : "/account")}
             />
           </form>
         )}
       />
-    </div>
+    </>
   );
 }
 

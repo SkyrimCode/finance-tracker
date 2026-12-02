@@ -75,7 +75,8 @@ export function getCurrentCycle(card, today = new Date()) {
   return latest;
 }
 
-// The current bill and a status label/colour for it.
+// The current bill and a status for it. tone: none | paid | overdue |
+// urgent | soon | later (StatusChip picks the colour).
 export function getBillStatus(card, today = new Date()) {
   const cycle = getCurrentCycle(card, today);
   const statement = card?.statements?.[cycle.key] || {};
@@ -89,12 +90,12 @@ export function getBillStatus(card, today = new Date()) {
   const result = { ...cycle, statement, bill, paid };
 
   if (!hasBill || bill === 0) {
-    return { ...result, label: "No Bill Due", color: "text-gray-400 font-semibold" };
+    return { ...result, label: "No bill due", tone: "none" };
   }
   if (statement.billPaid || paid >= bill) {
-    return { ...result, label: "Fully Paid", color: "text-green-600 font-semibold" };
+    return { ...result, label: "Paid", tone: "paid" };
   }
-  if (!cycle.dueDate) return { ...result, label: null, color: "" };
+  if (!cycle.dueDate) return { ...result, label: null, tone: "none" };
 
   const daysLeft = Math.round((cycle.dueDate - startOfDay(today)) / DAY_MS);
   if (daysLeft < 0) {
@@ -102,16 +103,16 @@ export function getBillStatus(card, today = new Date()) {
     return {
       ...result,
       label: `Late by ${late} day${late === 1 ? "" : "s"}`,
-      color: "text-red-700 font-semibold",
+      tone: "overdue",
     };
   }
   if (daysLeft === 0) {
-    return { ...result, label: "Due today", color: "text-red-600 font-semibold" };
+    return { ...result, label: "Due today", tone: "urgent" };
   }
   const label = `Due in ${daysLeft} day${daysLeft === 1 ? "" : "s"}`;
-  if (daysLeft < 5) return { ...result, label, color: "text-red-500 font-semibold" };
-  if (daysLeft <= 10) return { ...result, label, color: "text-orange-400 font-semibold" };
-  return { ...result, label, color: "text-yellow-500 font-semibold" };
+  if (daysLeft < 5) return { ...result, label, tone: "urgent" };
+  if (daysLeft <= 10) return { ...result, label, tone: "soon" };
+  return { ...result, label, tone: "later" };
 }
 
 export const formatDueDate = (date) =>

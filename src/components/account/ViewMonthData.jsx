@@ -1,119 +1,99 @@
-import CustomBreadcrumbs from "../custom/Breadcrumbs";
 import { useEffect, useState } from "react";
-import { useNavigate, useParams } from "react-router-dom";
-import { Button } from "@mui/material";
-import EditIcon from "@mui/icons-material/Edit";
-import { useIsMobile } from "../custom/MobileView";
-import LoadingSpinner from "../custom/LoadingSpinner";
+import { Link as RouterLink, useParams } from "react-router-dom";
+import {
+  Box,
+  Button,
+  Card,
+  CardHeader,
+  Divider,
+  Grid,
+  List,
+  ListItem,
+  ListItemAvatar,
+  ListItemText,
+} from "@mui/material";
+import EditOutlinedIcon from "@mui/icons-material/EditOutlined";
+import SearchOffIcon from "@mui/icons-material/SearchOff";
+import PageHeader from "../ui/PageHeader";
+import EmptyState from "../ui/EmptyState";
+import Money from "../ui/Money";
+import StatTile from "../ui/StatTile";
+import { PageSkeleton } from "../ui/Loading";
 import { fetchAccountRecord } from "../utils/Fetcher";
 import { useToast } from "../../context/ToastContext";
-import { categoryIcon } from "../../data/categories";
+import { categoryIcon, INVESTMENT_TYPES } from "../../data/categories";
+import { convertToInr, dayLabel } from "../../utils/genericUtils";
 
-function ListView({ label, field }) {
-  let isExpense = label === "Expense";
+const SECTIONS = [
+  { type: "income", title: "Income", total: "cumulativeIncome" },
+  { type: "expense", title: "Spending", total: "cumulativeExpense" },
+  { type: "investment", title: "Investments", total: "cumulativeInvestment" },
+];
 
-  const getFormattedDate = (timestamp) => {
-    const date = new Date(timestamp);
-    return date.toLocaleDateString("en-US", { month: "short", day: "numeric" });
-  };
-  return field == null ? (
-    <></>
-  ) : (
-    <div className="flex flex-col gap-3">
-      <label className="font-bold mb-2">{label}</label>
+const investmentLabel = (value) =>
+  INVESTMENT_TYPES.find((t) => t.value === value)?.label || "Others";
 
-      {field.map((row, index) => {
-        const inr = new Intl.NumberFormat("en-IN", {
-          style: "currency",
-          currency: "INR",
-        }).format(row.amount);
-        return (
-          <div
-            className="flex items-center gap-4 bg-slate-50 px-4 min-h-[72px] py-2 justify-between"
-            key={index}
-          >
-            <div className="flex items-center gap-4">
-              <div
-                className="flex items-center justify-center rounded-lg bg-[#e7edf3] shrink-0 size-12 text-2xl"
-                title={row.category || label}
-                role="img"
-                aria-label={row.category || label}
-              >
-                {categoryIcon(row.category)}
-              </div>
+const secondaryText = (item, type) => {
+  const parts = [dayLabel(item.date)];
+  if (type === "investment") {
+    parts.push(investmentLabel(item.type));
+    if (item.usdAmount) parts.push(`$${Number(item.usdAmount).toLocaleString("en-US")}`);
+  } else if (item.category) {
+    parts.push(item.category);
+  }
+  return parts.filter(Boolean).join(" · ");
+};
 
-              <div className="flex flex-col justify-center">
-                <p className="text-[#0e141b] text-base font-medium leading-normal line-clamp-1">
-                  {row.remarks}
-                </p>
-                <p className="text-[#4e7397] text-sm font-normal leading-normal line-clamp-2">
-                  {getFormattedDate(row.timestamp)}
-                </p>
-              </div>
-            </div>
-            <div className="shrink-0">
-              <p
-                className={`text-[#0e141b] text-base font-normal leading-normal ${
-                  isExpense ? "text-red-600" : "text-green-600"
-                }`}
-              >
-                {isExpense ? `-${inr}` : `+${inr}`}
-              </p>
-            </div>
-          </div>
-        );
-      })}
-    </div>
-  );
-}
-
-function UpdateButton({ data, isMobile = false }) {
-  const navigate = useNavigate();
-
-  return isMobile ? (
-    <EditIcon
-      fontSize="small"
-      onClick={() =>
-        navigate(`/account/${data.id}/update`)
-      }
+const Section = ({ type, title, items, total }) => (
+  <Card>
+    <CardHeader
+      title={title}
+      action={<Money value={total} type={type} sx={{ fontSize: "1rem" }} />}
+      slotProps={{ title: { variant: "h6", component: "h2" } }}
+      sx={{ "& .MuiCardHeader-action": { alignSelf: "center", m: 0 } }}
     />
-  ) : (
-    <Button
-      onClick={() =>
-        navigate(`/account/${data.id}/update`)
-      }
-      variant="contained"
-      startIcon={<EditIcon fontSize="small" />}
-      sx={{
-        padding: "6px 20px",
-        fontSize: "1rem",
-        fontWeight: "bold",
-        textTransform: "none",
-        borderRadius: "8px",
-        background: "linear-gradient(135deg, #1E1E2D, #3A3A55)",
-        color: "white",
-        boxShadow: "0px 4px 10px rgba(0, 0, 0, 0.3)",
-        transition: "all 0.3s ease-in-out",
-        "&:hover": {
-          background: "linear-gradient(135deg, #3A3A55, #1E1E2D)",
-          transform: "scale(1.05)",
-        },
-      }}
-    >
-      Update
-    </Button>
-  );
-}
+    <Divider />
+    <List disablePadding>
+      {items.map((item, i) => (
+        <Box key={item.id || i}>
+          {i > 0 && <Divider component="li" variant="inset" />}
+          <ListItem sx={{ py: 1.25 }}>
+            <ListItemAvatar>
+              <Box
+                role="img"
+                aria-label={item.category || title}
+                title={item.category || title}
+                sx={{
+                  width: 40,
+                  height: 40,
+                  borderRadius: 2,
+                  display: "grid",
+                  placeItems: "center",
+                  fontSize: 20,
+                  bgcolor: (t) => t.palette[type].soft,
+                }}
+              >
+                {categoryIcon(item.category)}
+              </Box>
+            </ListItemAvatar>
+            <ListItemText
+              primary={item.remarks || item.category || "Untitled"}
+              secondary={secondaryText(item, type)}
+              slotProps={{ primary: { noWrap: true } }}
+              sx={{ minWidth: 0, mr: 2 }}
+            />
+            <Money value={item.amount} type={type} signed />
+          </ListItem>
+        </Box>
+      ))}
+    </List>
+  </Card>
+);
 
 function ViewMonthData() {
-  const breadcrumbItems = [
-    { label: "Back to Overview", link: "/account" },
-    { label: "View Data", link: "" },
-  ];
   const { id } = useParams();
   const { showToast } = useToast();
   const [data, setData] = useState(undefined); // undefined = loading
-  const isMobile = useIsMobile();
 
   // Always load from the database, so the page survives a refresh or a
   // shared link instead of relying on router state.
@@ -131,47 +111,81 @@ function ViewMonthData() {
     };
   }, [id, showToast]);
 
-  if (data === undefined) return <LoadingSpinner />;
+  if (data === undefined) return <PageSkeleton tiles={4} />;
+
+  const crumbs = [{ label: "Months", to: "/account" }, { label: data?.monthYear || "Not found" }];
+
   if (data === null) {
     return (
-      <div className="flex flex-col gap-4">
-        <CustomBreadcrumbs items={breadcrumbItems} />
-        <p className="text-gray-500">This month record could not be found.</p>
-      </div>
+      <>
+        <PageHeader title="Month not found" crumbs={crumbs} />
+        <Card>
+          <EmptyState
+            icon={<SearchOffIcon />}
+            title="This month has no entries"
+            description="It may have been removed, or the link is wrong."
+            action={
+              <Button component={RouterLink} to="/account" variant="outlined">
+                Back to months
+              </Button>
+            }
+          />
+        </Card>
+      </>
     );
   }
 
+  const saved = data.cumulativeIncome - data.cumulativeExpense;
+
   return (
-    <div
-      className="flex flex-col gap-4 pb-8"
-      style={{ fontFamily: '"Work Sans", "Noto Sans", sans-serif' }}
-    >
-      <div className="mb-6">
-        <CustomBreadcrumbs items={breadcrumbItems} />
-      </div>
+    <>
+      <PageHeader
+        title={data.monthYear}
+        crumbs={crumbs}
+        actions={
+          <Button
+            component={RouterLink}
+            to={`/account/${data.id}/update`}
+            variant="contained"
+            startIcon={<EditOutlinedIcon />}
+          >
+            Edit month
+          </Button>
+        }
+      />
 
-      <div className="text-[#0e141b] text-3xl font-black leading-tight tracking-[-0.033em] min-w-72 flex justify-between">
-        <div>{data.monthYear}</div>
-        <div>
-          {isMobile ? <UpdateButton data={data} isMobile={isMobile} /> : <></>}
-        </div>
-      </div>
+      <Grid container spacing={2} sx={{ mb: 3 }}>
+        <Grid size={{ xs: 6, md: 3 }}>
+          <StatTile label="Income" value={convertToInr(data.cumulativeIncome, { decimals: 0 })} accent="income" />
+        </Grid>
+        <Grid size={{ xs: 6, md: 3 }}>
+          <StatTile label="Spending" value={convertToInr(data.cumulativeExpense, { decimals: 0 })} accent="expense" />
+        </Grid>
+        <Grid size={{ xs: 6, md: 3 }}>
+          <StatTile label="Invested" value={convertToInr(data.cumulativeInvestment, { decimals: 0 })} accent="investment" />
+        </Grid>
+        <Grid size={{ xs: 6, md: 3 }}>
+          <StatTile
+            label="Saved"
+            value={convertToInr(saved, { decimals: 0 })}
+            accent="primary"
+            delta={
+              data.cumulativeIncome > 0
+                ? { value: NaN, against: "", empty: `${Math.round((saved / data.cumulativeIncome) * 100)}% of income` }
+                : undefined
+            }
+          />
+        </Grid>
+      </Grid>
 
-      {Array.isArray(data.income) && data.income.length > 0 && (
-        <ListView label="Income" field={data.income} />
-      )}
-      {Array.isArray(data.expense) && data.expense.length > 0 && (
-        <ListView label="Expense" field={data.expense} />
-      )}
-      {Array.isArray(data.investment) && data.investment.length > 0 && (
-        <ListView label="Investment" field={data.investment} />
-      )}
-      {!isMobile && (
-        <div className="mt-8 ml-2 w-[30%] h-[2%]">
-          <UpdateButton data={data} />
-        </div>
-      )}
-    </div>
+      <Grid container spacing={2}>
+        {SECTIONS.filter(({ type }) => data[type]?.length).map(({ type, title, total }) => (
+          <Grid key={type} size={{ xs: 12, lg: type === "investment" ? 12 : 6 }}>
+            <Section type={type} title={title} items={data[type]} total={data[total]} />
+          </Grid>
+        ))}
+      </Grid>
+    </>
   );
 }
 
