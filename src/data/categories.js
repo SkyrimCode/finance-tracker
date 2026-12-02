@@ -41,6 +41,34 @@ export const INVESTMENT_TYPES = [
   { value: "others", label: "Others" },
 ];
 
+// Small icon per category for compact lists
+export const CATEGORY_ICONS = {
+  "Health & Medical": "💊",
+  Transport: "🚕",
+  "Family & Pocket Money": "👪",
+  "Food & Dining": "🍽️",
+  Groceries: "🛒",
+  "Shopping & Clothing": "🛍️",
+  "Personal Care & Beauty": "💄",
+  "Rent & Rentals": "🏠",
+  "Travel & Stays": "✈️",
+  "Gifts & Celebrations": "🎁",
+  "Bills & Recharges": "🧾",
+  "EMI & Loans": "🏦",
+  Fitness: "🏋️",
+  "Books & Learning": "📚",
+  "Cash Withdrawal": "🏧",
+  "Investments & Savings": "📈",
+  Salary: "💼",
+  "Work / Client Income": "🧑‍💻",
+  "Refunds & Cashback": "↩️",
+  "Gifts Received": "🎁",
+  Investments: "📈",
+  Other: "🏷️",
+};
+
+export const categoryIcon = (category) => CATEGORY_ICONS[category] || "🏷️";
+
 export const categoriesFor = (type) =>
   type === "income"
     ? INCOME_CATEGORIES

@@ -7,6 +7,7 @@ import { useIsMobile } from "../custom/MobileView";
 import LoadingSpinner from "../custom/LoadingSpinner";
 import { fetchAccountRecord } from "../utils/Fetcher";
 import { useToast } from "../../context/ToastContext";
+import { categoryIcon } from "../../data/categories";
 
 function ListView({ label, field }) {
   let isExpense = label === "Expense";
@@ -32,45 +33,14 @@ function ListView({ label, field }) {
             key={index}
           >
             <div className="flex items-center gap-4">
-              {label === "Expense" ? (
-                <>
-                  <div
-                    className="text-[#0e141b] flex items-center justify-center rounded-lg bg-[#e7edf3] shrink-0 size-12"
-                    data-icon="ArrowUp"
-                    data-size="24px"
-                    data-weight="regular"
-                  >
-                    <svg
-                      xmlns="http://www.w3.org/2000/svg"
-                      width="24px"
-                      height="24px"
-                      fill="currentColor"
-                      viewBox="0 0 256 256"
-                    >
-                      <path d="M205.66,117.66a8,8,0,0,1-11.32,0L136,59.31V216a8,8,0,0,1-16,0V59.31L61.66,117.66a8,8,0,0,1-11.32-11.32l72-72a8,8,0,0,1,11.32,0l72,72A8,8,0,0,1,205.66,117.66Z"></path>
-                    </svg>
-                  </div>
-                </>
-              ) : (
-                <>
-                  <div
-                    className="text-[#0e141b] flex items-center justify-center rounded-lg bg-[#e7edf3] shrink-0 size-12"
-                    data-icon="ArrowDown"
-                    data-size="24px"
-                    data-weight="regular"
-                  >
-                    <svg
-                      xmlns="http://www.w3.org/2000/svg"
-                      width="24px"
-                      height="24px"
-                      fill="currentColor"
-                      viewBox="0 0 256 256"
-                    >
-                      <path d="M205.66,149.66l-72,72a8,8,0,0,1-11.32,0l-72-72a8,8,0,0,1,11.32-11.32L120,196.69V40a8,8,0,0,1,16,0V196.69l58.34-58.35a8,8,0,0,1,11.32,11.32Z"></path>
-                    </svg>
-                  </div>
-                </>
-              )}
+              <div
+                className="flex items-center justify-center rounded-lg bg-[#e7edf3] shrink-0 size-12 text-2xl"
+                title={row.category || label}
+                role="img"
+                aria-label={row.category || label}
+              >
+                {categoryIcon(row.category)}
+              </div>
 
               <div className="flex flex-col justify-center">
                 <p className="text-[#0e141b] text-base font-medium leading-normal line-clamp-1">
@@ -78,7 +48,6 @@ function ListView({ label, field }) {
                 </p>
                 <p className="text-[#4e7397] text-sm font-normal leading-normal line-clamp-2">
                   {getFormattedDate(row.timestamp)}
-                  {row.category ? ` · ${row.category}` : ""}
                 </p>
               </div>
             </div>
