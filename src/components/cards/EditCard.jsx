@@ -48,6 +48,7 @@ import { useNavigate, useParams } from "react-router-dom";
 import { getDatabase, ref, get, update } from "firebase/database";
 import { getAuth } from "firebase/auth";
 import app from "../../firebase";
+import { userPath } from "../utils/Fetcher";
 import { useToast } from "../../context/ToastContext";
 
 const EditCard = () => {
@@ -68,8 +69,7 @@ const EditCard = () => {
     const auth = getAuth();
     const unsubscribe = auth.onAuthStateChanged((user) => {
       if (!user) return;
-      const email = user.email.replace(/\./g, "_");
-      get(ref(db, `users/${email}/cards/${cardId}`))
+      get(ref(db, `${userPath(user)}/cards/${cardId}`))
         .then((snapshot) => {
           const data = snapshot.val();
           setForm({
@@ -117,8 +117,7 @@ const EditCard = () => {
     const auth = getAuth();
     const user = auth.currentUser;
     if (!user) return;
-    const email = user.email.replace(/\./g, "_");
-    update(ref(db, `users/${email}/cards/${cardId}`), {
+    update(ref(db, `${userPath(user)}/cards/${cardId}`), {
       ...form,
       updatedAt: new Date().toISOString(),
     })

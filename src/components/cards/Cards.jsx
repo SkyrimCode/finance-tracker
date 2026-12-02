@@ -5,6 +5,7 @@ import { useNavigate } from "react-router-dom";
 import { getDatabase, ref, get } from "firebase/database";
 import { getAuth, onAuthStateChanged } from "firebase/auth";
 import app from "../../firebase";
+import { userPath } from "../utils/Fetcher";
 import { useToast } from "../../context/ToastContext";
 import { convertToInr } from "../../utils/genericUtils";
 import { getCurrentCycle } from "../../utils/cardUtils";
@@ -24,8 +25,7 @@ const Cards = () => {
     const auth = getAuth();
     const unsubscribe = onAuthStateChanged(auth, (user) => {
       if (user) {
-        const email = user.email?.replace(/\./g, "_");
-        const dbRef = ref(db, `users/${email}/cards`);
+        const dbRef = ref(db, `${userPath(user)}/cards`);
         get(dbRef)
           .then((snapshot) => {
             if (snapshot.exists()) {

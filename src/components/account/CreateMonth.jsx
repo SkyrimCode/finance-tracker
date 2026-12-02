@@ -2,28 +2,13 @@ import { Form, Field, useFormState } from "react-final-form";
 import { FieldArray } from "react-final-form-arrays";
 import arrayMutators from "final-form-arrays";
 import { Button, IconButton } from "@mui/material";
-import {
-  getDatabase,
-  ref,
-  set,
-  push,
-  update,
-  get,
-  child,
-} from "firebase/database";
-import { getAuth } from "firebase/auth";
-import app from "../../firebase";
 import DeleteIcon from "@mui/icons-material/Delete";
 import { useNavigate, useParams } from "react-router-dom";
 import { useToast } from "../../context/ToastContext";
 import { useEffect, useState } from "react";
 import LoadingSpinner from "../custom/LoadingSpinner";
-import {
-  fetchAccountRecord,
-  fetchAccountRows,
-  userPath,
-} from "../utils/Fetcher";
-import { sumAmounts } from "../../utils/genericUtils";
+import { fetchAccountRecord, saveMonth } from "../utils/Fetcher";
+import { categoriesFor } from "../../data/categories";
 
 import { CustomSelect, MonthYearPicker } from "../custom/InputFields";
 import CustomBreadcrumbs from "../custom/Breadcrumbs";
@@ -40,6 +25,25 @@ const ChevronComponent = ({ isOpen, toggle }) => {
     </div>
   );
 };
+
+// Category picker; "Auto" lets the app guess from the remarks on save
+const CategoryField = ({ name, type }) => (
+  <div className="flex flex-col lg:w-1/4">
+    <label className="my-2 text-sm font-semibold">Category</label>
+    <Field
+      name={`${name}.category`}
+      component="select"
+      className="w-full p-2 border border-gray-300 rounded-md bg-white text-sm focus:outline-none focus:ring-2 focus:ring-blue-400"
+    >
+      <option value="">Auto (from remarks)</option>
+      {categoriesFor(type).map((category) => (
+        <option key={category} value={category}>
+          {category}
+        </option>
+      ))}
+    </Field>
+  </div>
+);
 
 const FormLayout = ({ form, submitting }) => {
   const { values } = useFormState();
@@ -81,9 +85,11 @@ const FormLayout = ({ form, submitting }) => {
   };
 
   const required = (value) => (value ? undefined : "Amount is required");
-  const [isOpenIncomeTab, setIsOpenIncomeTab] = useState(false);
-  const [isOpenExpenseTab, setIsOpenExpenseTab] = useState(false);
-  const [isOpenInvestmentTab, setisOpenInvestmentTab] = useState(false);
+  const [isOpenIncomeTab, setIsOpenIncomeTab] = useState(true);
+  const [isOpenExpenseTab, setIsOpenExpenseTab] = useState(true);
+  const [isOpenInvestmentTab, setisOpenInvestmentTab] = useState(
+    (values.investment || []).length > 0
+  );
 
   return (
     <div className="flex flex-col gap-7">
@@ -183,6 +189,7 @@ const FormLayout = ({ form, submitting }) => {
                           )}
                         </Field>
                       </div>
+                      <CategoryField name={name} type="income" />
                       <Field name={`${name}.timestamp`}>
                         {({ input }) => (
                           <input
@@ -324,6 +331,7 @@ const FormLayout = ({ form, submitting }) => {
                           )}
                         </Field>
                       </div>
+                      <CategoryField name={name} type="expense" />
                     </div>
                     <div className="absolute top-0 right-0 m-1 mt-2">
                       <IconButton
@@ -570,61 +578,31 @@ const FormLayout = ({ form, submitting }) => {
   );
 };
 
-// Fields that are derived when loading and must not be written back
-const stripDerived = (record) => {
-  // eslint-disable-next-line no-unused-vars
-  const { id, ...rest } = record;
-  return rest;
-};
+// Form values for a month row loaded from transactions
+const toFormValues = (row) => ({
+  monthYear: row.monthYear,
+  income: row.income,
+  expense: row.expense,
+  investment: row.investment,
+});
 
-// Drop rows the user left completely empty
-const filterValidRows = (arr = []) =>
-  (arr || []).filter(
-    (item) =>
-      (item.amount !== undefined && item.amount !== null && item.amount !== "") ||
-      (item.remarks && item.remarks.trim() !== "")
-  );
-
-const generateUniqueKey = (db) => push(ref(db, "dummy")).key;
-
-// Give every row an id (existing ids are kept)
-const assignUniqueIds = (db, arr = []) =>
-  arr.map((item) => ({ ...item, id: item.id || generateUniqueKey(db) }));
-
-const diffData = (previousData, currentData) => {
-  const keys = ["expense", "income", "investment"];
-  const result = {};
-
-  keys.forEach((key) => {
-    const prevArr = previousData?.[key] || [];
-    const currArr = currentData?.[key] || [];
-    const prevMap = new Map();
-    prevArr.forEach((item) => prevMap.set(item.remarks, item));
-
-    const diffs = [];
-    currArr.forEach((currItem) => {
-      if (prevMap.has(currItem.remarks)) {
-        const prevItem = prevMap.get(currItem.remarks);
-        if (prevItem.amount !== currItem.amount) {
-          diffs.push({
-            ...currItem,
-            prevAmount: prevItem.amount,
-            type: "UPDATED",
-          });
-        }
-        prevMap.delete(currItem.remarks);
-      } else {
-        diffs.push({ ...currItem, type: "CREATED" });
+// Every row with remarks needs an amount (rows without an amount are skipped
+// on save, which would silently drop the note)
+const validateForm = (values) => {
+  const errors = {};
+  for (const type of ["income", "expense", "investment"]) {
+    const rowErrors = (values[type] || []).map((item) => {
+      const amount = item?.amount;
+      const missing = amount === undefined || amount === null || String(amount).trim() === "";
+      if (missing && item?.remarks && item.remarks.trim()) {
+        return { amount: "Amount is required" };
       }
+      if (!missing && isNaN(Number(amount))) return { amount: "Enter a number" };
+      return undefined;
     });
-    prevMap.forEach((deletedItem) =>
-      diffs.push({ ...deletedItem, type: "DELETED" })
-    );
-
-    result[key] = diffs;
-  });
-
-  return result;
+    if (rowErrors.some(Boolean)) errors[type] = rowErrors;
+  }
+  return errors;
 };
 
 const EMPTY_MONTH = {
@@ -635,9 +613,9 @@ const EMPTY_MONTH = {
 function CreateMonth() {
   const { showToast } = useToast();
   const navigate = useNavigate();
-  const { id } = useParams();
+  const { id } = useParams(); // month key, e.g. "2025-03"
   const isUpdate = id != null;
-  // For an update, load the record from the database (not router state), so a
+  // For an update, load the month from the database (not router state), so a
   // refresh can't open an empty form that would overwrite the month on submit.
   const [initialValues, setInitialValues] = useState(
     isUpdate ? undefined : EMPTY_MONTH
@@ -650,7 +628,7 @@ function CreateMonth() {
     fetchAccountRecord(id)
       .then((record) => {
         if (!active) return;
-        if (record) setInitialValues(stripDerived(record));
+        if (record) setInitialValues(toFormValues(record));
         else setLoadError("This month record could not be found.");
       })
       .catch((error) => active && setLoadError(error.message));
@@ -660,88 +638,10 @@ function CreateMonth() {
   }, [id, isUpdate]);
 
   const onSubmit = async (values) => {
-    const db = getDatabase(app);
-    const user = getAuth().currentUser;
-    if (!user) {
-      showToast("You are not signed in.", "error");
-      return;
-    }
-    const accountsPath = `${userPath(user)}/accounts`;
-
     try {
-      // One record per month: block creating (or renaming to) a month that
-      // already exists.
-      const existing = await fetchAccountRows();
-      const duplicate = existing.find(
-        (row) => row.monthYear === values.monthYear && row.id !== id
-      );
-      if (duplicate) {
-        showToast(
-          `${values.monthYear} already exists. Open it from the list to edit it.`,
-          "error"
-        );
-        return;
-      }
-
-      const income = assignUniqueIds(db, filterValidRows(values.income));
-      const expense = assignUniqueIds(db, filterValidRows(values.expense));
-      const investment = assignUniqueIds(
-        db,
-        filterValidRows(values.investment)
-      );
-
-      const data = {
-        ...stripDerived(values),
-        income,
-        expense,
-        investment,
-        // Older saves wrote an always-empty "investments" list; remove it.
-        investments: null,
-        cumulativeIncome: sumAmounts(income),
-        cumulativeExpense: sumAmounts(expense),
-        cumulativeInvestment: sumAmounts(investment),
-        timestamp: new Date().toISOString(),
-      };
-      const cleanData = Object.fromEntries(
-        Object.entries(data).map(([key, value]) => [
-          key,
-          value === undefined ? null : value,
-        ])
-      );
-
-      if (isUpdate) {
-        const recordRef = ref(db, `${accountsPath}/${id}`);
-        const previousData = (await get(recordRef)).val();
-        await update(recordRef, cleanData);
-
-        const dateKey = new Date()
-          .toLocaleString("en-GB", {
-            day: "2-digit",
-            month: "short",
-            year: "numeric",
-            hour: "2-digit",
-            minute: "2-digit",
-            second: "2-digit",
-            hour12: false,
-          })
-          .replace(",", "");
-        try {
-          await set(
-            child(ref(db, `${accountsPath}/accountHistory`), dateKey),
-            diffData(previousData, cleanData)
-          );
-        } catch (error) {
-          // The month is saved; only the change log failed.
-          showToast(`Saved, but history not recorded: ${error.message}`, "warning");
-        }
-
-        showToast("Success! Data updated.");
-        navigate(`/account/${id}`);
-      } else {
-        await set(push(ref(db, accountsPath)), cleanData);
-        showToast("Success! Data saved.");
-        navigate("/account");
-      }
+      const { monthKey, count } = await saveMonth(values, isUpdate ? id : null);
+      showToast(isUpdate ? "Success! Data updated." : "Success! Data saved.");
+      navigate(isUpdate && count > 0 ? `/account/${monthKey}` : "/account");
     } catch (error) {
       showToast(error.message, "error");
     }
@@ -786,6 +686,7 @@ function CreateMonth() {
         className="flex flex-col"
         mutators={{ ...arrayMutators }}
         initialValues={initialValues}
+        validate={validateForm}
         onSubmit={onSubmit}
         render={({ handleSubmit, pristine, form, submitting }) => (
           <form onSubmit={handleSubmit}>

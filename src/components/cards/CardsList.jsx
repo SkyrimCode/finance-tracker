@@ -4,6 +4,7 @@ import { useNavigate } from "react-router-dom";
 import { getDatabase, ref, get } from "firebase/database";
 import { getAuth, onAuthStateChanged } from "firebase/auth";
 import app from "../../firebase";
+import { userPath } from "../utils/Fetcher";
 import { useToast } from "../../context/ToastContext";
 import axisLogo from "../../assets/bank-logos/axis.webp";
 import bandhanLogo from "../../assets/bank-logos/bandhan.webp";
@@ -95,8 +96,7 @@ const CardsList = () => {
     // Wait for auth state to be ready
     const unsubscribe = onAuthStateChanged(auth, (user) => {
       if (user) {
-        const email = user.email?.replace(/\./g, "_");
-        const dbRef = ref(db, `users/${email}/cards`);
+        const dbRef = ref(db, `${userPath(user)}/cards`);
         get(dbRef)
           .then((snapshot) => {
             if (snapshot.exists()) {

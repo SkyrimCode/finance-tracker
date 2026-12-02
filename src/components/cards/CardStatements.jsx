@@ -4,6 +4,7 @@ import { useParams } from "react-router-dom";
 import { getDatabase, ref, get } from "firebase/database";
 import { getAuth, onAuthStateChanged } from "firebase/auth";
 import app from "../../firebase";
+import { userPath } from "../utils/Fetcher";
 import { useToast } from "../../context/ToastContext";
 import { DataGrid } from "@mui/x-data-grid";
 import { FormControl, InputLabel, Select, MenuItem } from "@mui/material";
@@ -28,11 +29,10 @@ const CardStatements = () => {
         return;
       }
 
-      const email = user.email.replace(/\./g, "_");
 
       Promise.all([
-        get(ref(db, `users/${email}/cards/${cardId}/statements`)),
-        get(ref(db, `users/${email}/cards/${cardId}`)),
+        get(ref(db, `${userPath(user)}/cards/${cardId}/statements`)),
+        get(ref(db, `${userPath(user)}/cards/${cardId}`)),
       ])
         .then(([statementsSnap, cardSnap]) => {
           const statementsData = statementsSnap.val() || {};

@@ -29,6 +29,7 @@ import { useNavigate } from "react-router-dom";
 import { getDatabase, ref, push, set } from "firebase/database";
 import { getAuth } from "firebase/auth";
 import app from "../../firebase";
+import { userPath } from "../utils/Fetcher";
 import { useToast } from "../../context/ToastContext";
 
 const AddCard = () => {
@@ -92,8 +93,7 @@ const AddCard = () => {
     const auth = getAuth();
     const user = auth.currentUser;
     if (!user) return;
-    const email = user.email.replace(/\./g, "_");
-    const cardRef = push(ref(db, `users/${email}/cards`));
+    const cardRef = push(ref(db, `${userPath(user)}/cards`));
     set(cardRef, { ...form, createdAt: new Date().toISOString() })
       .then(() => {
         navigate("/cards");

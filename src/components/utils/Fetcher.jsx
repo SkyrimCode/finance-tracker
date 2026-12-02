@@ -1,40 +1,53 @@
 import app, { auth } from "../../firebase";
-import { getDatabase, ref, get } from "firebase/database";
+import {
+  getDatabase,
+  ref,
+  get,
+  push,
+  update,
+  query,
+  orderByChild,
+  equalTo,
+} from "firebase/database";
 import { onAuthStateChanged } from "firebase/auth";
-import { sumAmounts } from "../../utils/genericUtils";
+import {
+  TYPES,
+  dateInMonth,
+  groupByMonth,
+  monthKeyFromLabel,
+  roundMoney,
+} from "../../data/transactions";
+import { guessCategory, INVESTMENT_CATEGORY } from "../../data/categories";
 
 const db = getDatabase(app);
 
-export const userPath = (user) => `users/${user.email.replace(/\./g, "_")}`;
+// Every account's data lives under its Firebase uid.
+export const userPath = (user) => `users/${user.uid}`;
 
-// Totals are recomputed from the item lists, so records saved while the
-// investment total was broken (always 0) still show the right numbers.
-const withTotals = (record) => ({
-  ...record,
-  cumulativeIncome: Array.isArray(record.income)
-    ? sumAmounts(record.income)
-    : Number(record.cumulativeIncome) || 0,
-  cumulativeExpense: Array.isArray(record.expense)
-    ? sumAmounts(record.expense)
-    : Number(record.cumulativeExpense) || 0,
-  cumulativeInvestment: Array.isArray(record.investment)
-    ? sumAmounts(record.investment)
-    : Number(record.cumulativeInvestment) || 0,
-});
+const requireUser = async () => {
+  await auth.authStateReady();
+  if (!auth.currentUser) throw new Error("You are not signed in.");
+  return auth.currentUser;
+};
 
-const toRows = (records) =>
-  Object.keys(records || {})
-    .filter((key) => key !== "accountHistory")
-    .map((key) => withTotals({ id: key, ...records[key] }));
+const transactionsRef = (user) => ref(db, `${userPath(user)}/transactions`);
 
-// Loads every month record once the user is known. Returns an unsubscribe
-// function so callers can clean up the auth listener in useEffect.
+// Transactions of one month as { id: tx }
+const getMonthTransactions = async (user, monthKey) => {
+  const snapshot = await get(
+    query(transactionsRef(user), orderByChild("month"), equalTo(monthKey))
+  );
+  return snapshot.val() || {};
+};
+
+// Month rows (built from transactions) once the user is known. Returns an
+// unsubscribe function so callers can clean up the auth listener in useEffect.
 export const fetchRowsData = (setRows, setIsLoading) => {
   return onAuthStateChanged(auth, async (user) => {
     try {
       if (user) {
-        const snapshot = await get(ref(db, `${userPath(user)}/accounts`));
-        setRows(snapshot.exists() ? toRows(snapshot.val()) : []);
+        const snapshot = await get(transactionsRef(user));
+        setRows(groupByMonth(snapshot.val()));
       }
     } catch (error) {
       console.error(error);
@@ -44,22 +57,127 @@ export const fetchRowsData = (setRows, setIsLoading) => {
   });
 };
 
-const requireUser = async () => {
-  await auth.authStateReady();
-  if (!auth.currentUser) throw new Error("You are not signed in.");
-  return auth.currentUser;
-};
-
-// All month records (without accountHistory), keyed fetch for checks.
+// All month rows
 export const fetchAccountRows = async () => {
   const user = await requireUser();
-  const snapshot = await get(ref(db, `${userPath(user)}/accounts`));
-  return snapshot.exists() ? toRows(snapshot.val()) : [];
+  return groupByMonth((await get(transactionsRef(user))).val());
 };
 
-// A single month record by id, or null if it doesn't exist.
-export const fetchAccountRecord = async (id) => {
+// One month row by its key ("2025-03"), or null if it has no transactions
+export const fetchAccountRecord = async (monthKey) => {
   const user = await requireUser();
-  const snapshot = await get(ref(db, `${userPath(user)}/accounts/${id}`));
-  return snapshot.exists() ? withTotals({ id, ...snapshot.val() }) : null;
+  const rows = groupByMonth(await getMonthTransactions(user, monthKey));
+  return rows[0] || null;
 };
+
+const hasAmount = (item) =>
+  item &&
+  item.amount !== undefined &&
+  item.amount !== null &&
+  String(item.amount).trim() !== "" &&
+  !isNaN(Number(item.amount));
+
+/**
+ * Save the month form as transactions.
+ * values: { monthYear, income[], expense[], investment[] } (form rows)
+ * originalMonthKey: the month being edited, or null when creating.
+ * Returns { monthKey, count } — count 0 means every entry was removed.
+ */
+export async function saveMonth(values, originalMonthKey = null) {
+  const user = await requireUser();
+  const monthKey = monthKeyFromLabel(values.monthYear);
+  if (!monthKey) throw new Error("Please pick a valid month.");
+
+  // One month = one page: refuse to create (or move onto) a month that
+  // already has entries.
+  if (monthKey !== originalMonthKey) {
+    const clash = await getMonthTransactions(user, monthKey);
+    if (Object.keys(clash).length) {
+      throw new Error(
+        `${values.monthYear} already exists. Open it from the list to edit it.`
+      );
+    }
+  }
+
+  const existing = originalMonthKey
+    ? await getMonthTransactions(user, originalMonthKey)
+    : {};
+  const base = `${userPath(user)}/transactions`;
+  const now = new Date().toISOString();
+  const updates = {};
+  const kept = new Set();
+  const changes = [];
+
+  for (const type of TYPES) {
+    for (const item of values[type] || []) {
+      if (!hasAmount(item)) continue;
+      const prev = item.id ? existing[item.id] : null;
+      const id = prev ? item.id : push(ref(db, base)).key;
+      kept.add(id);
+
+      const note = String(item.remarks || "").trim();
+      let category;
+      let categorySource;
+      if (type === "investment") {
+        category = INVESTMENT_CATEGORY;
+        categorySource = "rules";
+      } else if (item.category) {
+        category = item.category;
+        // Unchanged category keeps its origin; a new pick is the user's
+        categorySource =
+          prev && prev.category === item.category ? prev.categorySource : "user";
+      } else {
+        category = guessCategory(type, note);
+        categorySource = "rules";
+      }
+
+      const tx = {
+        type,
+        amount: roundMoney(Number(item.amount)),
+        date: prev && prev.month === monthKey ? prev.date : dateInMonth(monthKey, item.timestamp),
+        month: monthKey,
+        category,
+        categorySource,
+        note,
+        investmentType: type === "investment" ? item.type || "others" : null,
+        usdAmount:
+          type === "investment" && hasAmount({ amount: item.usdAmount })
+            ? Number(item.usdAmount)
+            : null,
+        createdAt: prev?.createdAt || now,
+        updatedAt: now,
+        source: prev?.source || null,
+      };
+      updates[`${base}/${id}`] = tx;
+
+      if (!prev) changes.push({ change: "CREATED", type, note, amount: tx.amount });
+      else if (prev.amount !== tx.amount || prev.note !== note || prev.category !== category) {
+        changes.push({ change: "UPDATED", type, note, amount: tx.amount, prevAmount: prev.amount });
+      }
+    }
+  }
+
+  if (kept.size === 0 && !originalMonthKey) {
+    throw new Error("Add at least one entry with an amount.");
+  }
+
+  for (const [id, prev] of Object.entries(existing)) {
+    if (!kept.has(id)) {
+      updates[`${base}/${id}`] = null;
+      changes.push({ change: "DELETED", type: prev.type, note: prev.note, amount: prev.amount });
+    }
+  }
+
+  if (changes.length) {
+    const historyKey = push(ref(db, `${userPath(user)}/history`)).key;
+    updates[`${userPath(user)}/history/${historyKey}`] = {
+      at: now,
+      month: monthKey,
+      changes,
+    };
+  }
+
+  // One atomic write: all rows of the month change together or not at all
+  await update(ref(db), updates);
+  return { monthKey, count: kept.size };
+}

@@ -78,6 +78,7 @@ function ListView({ label, field }) {
                 </p>
                 <p className="text-[#4e7397] text-sm font-normal leading-normal line-clamp-2">
                   {getFormattedDate(row.timestamp)}
+                  {row.category ? ` · ${row.category}` : ""}
                 </p>
               </div>
             </div>

@@ -7,6 +7,7 @@ import { useParams, useNavigate } from "react-router-dom";
 import { getDatabase, ref, get, update } from "firebase/database";
 import { getAuth } from "firebase/auth";
 import app from "../../firebase";
+import { userPath } from "../utils/Fetcher";
 import { useToast } from "../../context/ToastContext";
 import { formatDueDate, getCurrentCycle } from "../../utils/cardUtils";
 
@@ -30,9 +31,8 @@ const CardDetails = () => {
     const auth = getAuth();
     const unsubscribe = auth.onAuthStateChanged(async (user) => {
       if (!user) return;
-      const email = user.email.replace(/\./g, "_");
 
-      const cardSnap = await get(ref(db, `users/${email}/cards/${cardId}`));
+      const cardSnap = await get(ref(db, `${userPath(user)}/cards/${cardId}`));
       const cardData = cardSnap.val() || {};
       setCard(cardData);
 
@@ -105,11 +105,10 @@ const CardDetails = () => {
     const auth = getAuth();
     const user = auth.currentUser;
     if (!user) return;
-    const email = user.email.replace(/\./g, "_");
     const { key } = getCurrentCycle(card);
     try {
       await update(
-        ref(db, `users/${email}/cards/${cardId}/statements/${key}`),
+        ref(db, `${userPath(user)}/cards/${cardId}/statements/${key}`),
         {
           totalDue: form.totalDue,
           amountPaid: form.amountPaid,
