@@ -26,7 +26,6 @@ import AddIcon from "@mui/icons-material/Add";
 import ChevronLeftIcon from "@mui/icons-material/ChevronLeft";
 import ChevronRightIcon from "@mui/icons-material/ChevronRight";
 import ExpandMoreIcon from "@mui/icons-material/ExpandMore";
-import CalendarMonthOutlinedIcon from "@mui/icons-material/CalendarMonthOutlined";
 import EditOutlinedIcon from "@mui/icons-material/EditOutlined";
 import TrendingUpIcon from "@mui/icons-material/TrendingUp";
 import TrendingDownIcon from "@mui/icons-material/TrendingDown";
@@ -139,14 +138,13 @@ const MonthSwitcher = ({ months, value, onChange, current }) => {
     setAnchor(null);
     onChange(key);
   };
-  const arrowSx = { borderRadius: 0, width: 40, height: "100%", color: "text.secondary" };
+  const arrowSx = { borderRadius: 0, width: 32, height: "100%", color: "text.secondary" };
 
   return (
     <Stack
       direction="row"
       sx={{
         height: 40,
-        flex: { xs: 1, sm: "none" },
         border: 1,
         borderColor: "divider",
         borderRadius: 2.5,
@@ -174,10 +172,9 @@ const MonthSwitcher = ({ months, value, onChange, current }) => {
         aria-expanded={Boolean(anchor)}
         aria-label={`Month: ${monthShortLabel(value)}`}
         sx={{
-          flex: 1,
-          px: 1.5,
-          gap: 0.75,
-          minWidth: 132,
+          px: 1,
+          gap: 0.25,
+          minWidth: 92,
           justifyContent: "center",
           fontWeight: 600,
           fontSize: "0.9rem",
@@ -185,7 +182,6 @@ const MonthSwitcher = ({ months, value, onChange, current }) => {
           "&:hover": { bgcolor: "action.hover" },
         }}
       >
-        <CalendarMonthOutlinedIcon sx={{ fontSize: 18, color: "text.secondary" }} />
         {monthShortLabel(value)}
         <ExpandMoreIcon sx={{ fontSize: 18, color: "text.secondary" }} />
       </ButtonBase>
@@ -618,7 +614,7 @@ function Home() {
               to={rowsByKey[selected] ? `/account/${selected}/update` : "/account/new"}
               variant="contained"
               startIcon={rowsByKey[selected] ? <EditOutlinedIcon /> : <AddIcon />}
-              sx={{ height: 40, borderRadius: 2.5, px: 2, flexShrink: 0, whiteSpace: "nowrap" }}
+              sx={{ height: 40, borderRadius: 2.5, px: 2, flexShrink: 0, whiteSpace: "nowrap", ml: "auto !important" }}
             >
               {rowsByKey[selected] ? "Edit" : "Add month"}
             </Button>
