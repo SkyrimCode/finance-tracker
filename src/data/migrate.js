@@ -23,7 +23,16 @@ export async function ensureMigrated(user) {
   if ((await get(flagRef)).exists()) return;
 
   const legacyKey = legacyKeyOf(user);
-  const legacy = legacyKey ? (await get(ref(db, `users/${legacyKey}`))).val() : null;
+  // The legacy nodes were deleted on 2026-12-04 and the rules now only allow
+  // users/{uid}, so a refused read just means there is nothing to copy.
+  let legacy = null;
+  if (legacyKey) {
+    try {
+      legacy = (await get(ref(db, `users/${legacyKey}`))).val();
+    } catch (error) {
+      if (!/permission/i.test(error.message)) throw error;
+    }
+  }
   const now = new Date().toISOString();
 
   if (!legacy) {

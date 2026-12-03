@@ -1,9 +1,9 @@
 {
   "rules": {
     "users": {
-      "$key": {
-        ".read": "auth != null && auth.token.email_verified === true && ($key === auth.uid || $key === auth.token.email.replace('.', '_'))",
-        ".write": "auth != null && auth.token.email_verified === true && ($key === auth.uid || $key === auth.token.email.replace('.', '_'))",
+      "$uid": {
+        ".read": "auth != null && auth.token.email_verified === true && $uid === auth.uid",
+        ".write": "auth != null && auth.token.email_verified === true && $uid === auth.uid",
         "transactions": {
           ".indexOn": ["month"]
         }
