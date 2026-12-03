@@ -1,7 +1,9 @@
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import { Link as RouterLink, useNavigate } from "react-router-dom";
-import { Button, Card, Grid } from "@mui/material";
+import { Box, Button, Card, Collapse, Grid, Typography } from "@mui/material";
 import AddIcon from "@mui/icons-material/Add";
+import ExpandMoreIcon from "@mui/icons-material/ExpandMore";
+import Inventory2OutlinedIcon from "@mui/icons-material/Inventory2Outlined";
 import CreditCardOutlinedIcon from "@mui/icons-material/CreditCardOutlined";
 import PageHeader from "../ui/PageHeader";
 import EmptyState from "../ui/EmptyState";
@@ -18,10 +20,14 @@ const ORDER = { overdue: 0, urgent: 1, soon: 2, later: 3, paid: 4, none: 5 };
 const Cards = () => {
   const { cards, loading } = useCards();
   const navigate = useNavigate();
+  const [showArchived, setShowArchived] = useState(false);
 
+  // Archived (closed) cards stay out of the totals and sit in their own section
+  const archived = useMemo(() => (cards || []).filter((card) => card.archived), [cards]);
   const list = useMemo(
     () =>
       (cards || [])
+        .filter((card) => !card.archived)
         .map((card) => ({ card, status: getBillStatus(card) }))
         .sort(
           (a, b) =>
@@ -39,8 +45,8 @@ const Cards = () => {
     0
   );
   const dueSoon = list.filter(({ status }) => ["overdue", "urgent", "soon"].includes(status.tone)).length;
-  const billedThisYear = (cards || []).reduce(
-    (sum, card) =>
+  const billedThisYear = list.reduce(
+    (sum, { card }) =>
       sum +
       Object.entries(card.statements || {})
         .filter(([key]) => key.startsWith(year))
@@ -62,8 +68,12 @@ const Cards = () => {
         <Card>
           <EmptyState
             icon={<CreditCardOutlinedIcon />}
-            title="No cards yet"
-            description="Add a credit card with its statement and due days to track its bills."
+            title={archived.length ? "No active cards" : "No cards yet"}
+            description={
+              archived.length
+                ? "All your cards are archived. Add a card, or open an archived one below to restore it."
+                : "Add a credit card with its statement and due days to track its bills."
+            }
             action={addButton}
           />
         </Card>
@@ -89,6 +99,43 @@ const Cards = () => {
             ))}
           </Grid>
         </>
+      )}
+
+      {archived.length > 0 && (
+        <Box sx={{ mt: 4 }}>
+          <Button
+            color="inherit"
+            onClick={() => setShowArchived((v) => !v)}
+            startIcon={<Inventory2OutlinedIcon />}
+            endIcon={
+              <ExpandMoreIcon
+                sx={{ transition: "transform .2s", transform: showArchived ? "rotate(180deg)" : "none" }}
+              />
+            }
+            aria-expanded={showArchived}
+            sx={{ color: "text.secondary", px: 1 }}
+          >
+            Archived cards ({archived.length})
+          </Button>
+          <Collapse in={showArchived} unmountOnExit>
+            <Typography variant="body2" color="text.secondary" sx={{ mt: 1, mb: 2, px: 1 }}>
+              Closed cards. Their bills are kept but left out of the totals and the dashboard.
+            </Typography>
+            <Grid container spacing={2.5}>
+              {archived.map((card) => (
+                <Grid key={card.id} size={{ xs: 12, sm: 6, lg: 4 }}>
+                  <Box sx={{ filter: "grayscale(0.85)", opacity: 0.7, "&:hover": { opacity: 1 } }}>
+                    <CardTile
+                      card={card}
+                      status={getBillStatus(card)}
+                      onClick={() => navigate(`/cards/${card.id}`)}
+                    />
+                  </Box>
+                </Grid>
+              ))}
+            </Grid>
+          </Collapse>
+        </Box>
       )}
     </>
   );

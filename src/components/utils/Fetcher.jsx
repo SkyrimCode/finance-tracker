@@ -222,6 +222,16 @@ export const updateCard = async (cardId, form) => {
   });
 };
 
+// Archive a closed card (hidden from the dashboard and the main cards list,
+// bills kept) or bring it back.
+export const setCardArchived = async (cardId, archived) => {
+  const user = await requireUser();
+  await update(ref(db, `${cardsPath(user)}/${cardId}`), {
+    archived,
+    archivedAt: archived ? new Date().toISOString() : null,
+  });
+};
+
 // Save the bill of one cycle (key = due month, "YYYY-MM")
 export const saveStatement = async (cardId, key, { totalDue, amountPaid, billPaid }) => {
   const user = await requireUser();

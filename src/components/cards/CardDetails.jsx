@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Link as RouterLink, useNavigate, useParams } from "react-router-dom";
 import {
+  Alert,
   Box,
   Button,
   Card,
@@ -9,20 +10,24 @@ import {
   Divider,
   FormControlLabel,
   Grid,
+  IconButton,
   InputAdornment,
   Stack,
   Switch,
   TextField,
+  Tooltip,
   Typography,
 } from "@mui/material";
 import EditOutlinedIcon from "@mui/icons-material/EditOutlined";
 import HistoryIcon from "@mui/icons-material/History";
+import Inventory2OutlinedIcon from "@mui/icons-material/Inventory2Outlined";
+import UnarchiveOutlinedIcon from "@mui/icons-material/UnarchiveOutlined";
 import SearchOffIcon from "@mui/icons-material/SearchOff";
 import PageHeader from "../ui/PageHeader";
 import EmptyState from "../ui/EmptyState";
 import { PageSkeleton } from "../ui/Loading";
 import CardTile from "./CardTile";
-import { fetchCard, saveStatement } from "../utils/Fetcher";
+import { fetchCard, saveStatement, setCardArchived } from "../utils/Fetcher";
 import { useToast } from "../../context/ToastContext";
 import { formatDueDate, getBillStatus } from "../../utils/cardUtils";
 
@@ -52,6 +57,7 @@ const CardDetails = () => {
   const [card, setCard] = useState(undefined); // undefined = loading
   const [form, setForm] = useState({ totalDue: "", amountPaid: "", billPaid: false });
   const [saving, setSaving] = useState(false);
+  const [archiving, setArchiving] = useState(false);
 
   useEffect(() => {
     let active = true;
@@ -130,6 +136,25 @@ const CardDetails = () => {
     }
   };
 
+  const toggleArchived = async () => {
+    const archive = !card.archived;
+    setArchiving(true);
+    try {
+      await setCardArchived(cardId, archive);
+      if (archive) {
+        showToast("Card archived");
+        navigate("/cards");
+      } else {
+        showToast("Card restored");
+        setCard((prev) => ({ ...prev, archived: false, archivedAt: null }));
+        setArchiving(false);
+      }
+    } catch (error) {
+      showToast(error.message, "error");
+      setArchiving(false);
+    }
+  };
+
   // Preview the tile with what's typed so far
   const preview = getBillStatus({
     ...card,
@@ -155,9 +180,44 @@ const CardDetails = () => {
             >
               Edit card
             </Button>
+            {!card.archived && (
+              <Tooltip title="Archive card (for closed cards)">
+                <span>
+                  <IconButton
+                    aria-label="Archive card"
+                    onClick={toggleArchived}
+                    disabled={archiving}
+                    sx={{ border: 1, borderColor: "divider", borderRadius: "10px", p: "7px" }}
+                  >
+                    <Inventory2OutlinedIcon fontSize="small" />
+                  </IconButton>
+                </span>
+              </Tooltip>
+            )}
           </>
         }
       />
+
+      {card.archived && (
+        <Alert
+          severity="info"
+          icon={<Inventory2OutlinedIcon fontSize="inherit" />}
+          sx={{ mb: 3, alignItems: "center" }}
+          action={
+            <Button
+              color="inherit"
+              size="small"
+              onClick={toggleArchived}
+              disabled={archiving}
+              startIcon={<UnarchiveOutlinedIcon />}
+            >
+              Restore
+            </Button>
+          }
+        >
+          This card is archived, so it&apos;s hidden from the dashboard and left out of the card totals.
+        </Alert>
+      )}
 
       <Grid container spacing={3}>
         <Grid size={{ xs: 12, md: 5 }}>

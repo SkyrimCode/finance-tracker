@@ -3,7 +3,7 @@ import ArrowUpwardIcon from "@mui/icons-material/ArrowUpward";
 import ArrowDownwardIcon from "@mui/icons-material/ArrowDownward";
 
 // KPI tile: label, value and an optional change versus an earlier value.
-// delta: { value, text, against, empty }. goodWhenUp: whether a rise is good
+// delta: { value, text, against, caption, empty }; caption replaces "vs <against>". goodWhenUp: whether a rise is good
 // news (income) or bad news (expense); it picks green or red.
 const StatTile = ({ label, value, icon, accent = "primary", delta, goodWhenUp = true }) => {
   const hasDelta = delta && Number.isFinite(delta.value) && delta.value !== 0;
@@ -41,7 +41,10 @@ const StatTile = ({ label, value, icon, accent = "primary", delta, goodWhenUp = 
           {value}
         </Typography>
         {delta && (
-          <Stack direction="row" spacing={0.5} sx={{ alignItems: "center", mt: 0.75, minHeight: 20 }}>
+          <Stack
+            direction="row"
+            sx={{ alignItems: "center", flexWrap: "wrap", columnGap: 0.75, mt: 0.75, minHeight: 20 }}
+          >
             {hasDelta ? (
               <>
                 <Box
@@ -50,19 +53,22 @@ const StatTile = ({ label, value, icon, accent = "primary", delta, goodWhenUp = 
                     display: "inline-flex",
                     alignItems: "center",
                     color: good ? "success.main" : "error.main",
+                    gap: 0.25,
                     fontSize: "0.8rem",
                     fontWeight: 600,
+                    lineHeight: 1.5,
+                    whiteSpace: "nowrap",
                   }}
                 >
                   {up ? (
-                    <ArrowUpwardIcon sx={{ fontSize: 14 }} />
+                    <ArrowUpwardIcon sx={{ fontSize: 14, flexShrink: 0 }} />
                   ) : (
-                    <ArrowDownwardIcon sx={{ fontSize: 14 }} />
+                    <ArrowDownwardIcon sx={{ fontSize: 14, flexShrink: 0 }} />
                   )}
                   {delta.text}
                 </Box>
-                <Typography variant="caption" color="text.secondary">
-                  vs {delta.against}
+                <Typography variant="caption" color="text.secondary" sx={{ whiteSpace: "nowrap" }}>
+                  {delta.caption ?? `vs ${delta.against}`}
                 </Typography>
               </>
             ) : (

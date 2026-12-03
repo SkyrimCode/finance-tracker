@@ -31,6 +31,7 @@ import TrendingUpIcon from "@mui/icons-material/TrendingUp";
 import TrendingDownIcon from "@mui/icons-material/TrendingDown";
 import SavingsOutlinedIcon from "@mui/icons-material/SavingsOutlined";
 import ShowChartIcon from "@mui/icons-material/ShowChart";
+import AccountBalanceOutlinedIcon from "@mui/icons-material/AccountBalanceOutlined";
 import AccountBalanceWalletOutlinedIcon from "@mui/icons-material/AccountBalanceWalletOutlined";
 import ReceiptLongOutlinedIcon from "@mui/icons-material/ReceiptLongOutlined";
 import CreditCardOutlinedIcon from "@mui/icons-material/CreditCardOutlined";
@@ -131,6 +132,9 @@ const useChartColors = () => {
 };
 
 // One bordered control: previous month, month name (opens a list), next month
+// Fixed so the switcher doesn't change width from month to month.
+const SWITCHER_WIDTH = 176;
+
 const MonthSwitcher = ({ months, value, onChange, current }) => {
   const [anchor, setAnchor] = useState(null);
   const index = months.indexOf(value);
@@ -145,6 +149,7 @@ const MonthSwitcher = ({ months, value, onChange, current }) => {
       direction="row"
       sx={{
         height: 40,
+        width: SWITCHER_WIDTH,
         border: 1,
         borderColor: "divider",
         borderRadius: 2.5,
@@ -172,9 +177,11 @@ const MonthSwitcher = ({ months, value, onChange, current }) => {
         aria-expanded={Boolean(anchor)}
         aria-label={`Month: ${monthShortLabel(value)}`}
         sx={{
+          flex: 1,
+          minWidth: 0,
+          whiteSpace: "nowrap",
           px: 1,
           gap: 0.25,
-          minWidth: 92,
           justifyContent: "center",
           fontWeight: 600,
           fontSize: "0.9rem",
@@ -443,12 +450,13 @@ const UpcomingDues = ({ cards }) => {
   const navigate = useNavigate();
   if (!cards) return null;
 
-  const dues = cards
+  const active = cards.filter((card) => !card.archived);
+  const dues = active
     .map((card) => ({ card, status: getBillStatus(card) }))
     .filter(({ status }) => ["overdue", "urgent", "soon", "later"].includes(status.tone))
     .sort((a, b) => a.status.dueDate - b.status.dueDate);
 
-  if (!cards.length) {
+  if (!active.length) {
     return (
       <EmptyState
         compact
@@ -593,7 +601,13 @@ function Home() {
   const rate = savingsRate(row);
   const prevRate = savingsRate(prev);
 
-  const netWorth = rows.reduce((s, r) => s + r.cumulativeIncome - r.cumulativeExpense, 0);
+  // Everything earned minus everything spent, up to the selected month.
+  // Not account balances: the app doesn't record those yet.
+  const netWorth = rows
+    .filter((r) => r.id <= selected)
+    .reduce((s, r) => s + r.cumulativeIncome - r.cumulativeExpense, 0);
+  const savedThisMonth = row.cumulativeIncome - row.cumulativeExpense;
+
   const chartMonths = Array.from({ length: 12 }, (_, i) => shiftMonth(selected, i - 11));
 
   return (
@@ -614,7 +628,15 @@ function Home() {
               to={rowsByKey[selected] ? `/account/${selected}/update` : "/account/new"}
               variant="contained"
               startIcon={rowsByKey[selected] ? <EditOutlinedIcon /> : <AddIcon />}
-              sx={{ height: 40, borderRadius: 2.5, px: 2, flexShrink: 0, whiteSpace: "nowrap", ml: "auto !important" }}
+              sx={{
+                height: 40,
+                px: 2.5,
+                borderRadius: 2.5,
+                flexShrink: 0,
+                whiteSpace: "nowrap",
+                // Right edge on phones; a clear gap beside the switcher otherwise
+                ml: { xs: "auto !important", sm: "16px !important" },
+              }}
             >
               {rowsByKey[selected] ? "Edit" : "Add month"}
             </Button>
@@ -637,8 +659,22 @@ function Home() {
         </Card>
       )}
 
-      <Grid container spacing={2} sx={{ mb: 2 }}>
-        <Grid size={{ xs: 6, md: 3 }}>
+      <Grid container spacing={2} columns={{ xs: 2, md: 5 }} sx={{ mb: 2 }}>
+        <Grid size={{ xs: 2, md: 1 }}>
+          <StatTile
+            label="Net worth"
+            icon={<AccountBalanceOutlinedIcon />}
+            accent="primary"
+            value={convertToInr(netWorth, { decimals: 0 })}
+            delta={{
+              value: savedThisMonth,
+              text: convertToInr(Math.abs(savedThisMonth), { decimals: 0 }),
+              caption: `in ${monthShortLabel(selected)}`,
+              empty: `No change in ${monthShortLabel(selected)}`,
+            }}
+          />
+        </Grid>
+        <Grid size={1}>
           <StatTile
             label="Income"
             icon={<TrendingUpIcon />}
@@ -647,7 +683,7 @@ function Home() {
             delta={percentDelta(row.cumulativeIncome, prev.cumulativeIncome, prevLabel)}
           />
         </Grid>
-        <Grid size={{ xs: 6, md: 3 }}>
+        <Grid size={1}>
           <StatTile
             label="Spending"
             icon={<TrendingDownIcon />}
@@ -657,7 +693,7 @@ function Home() {
             goodWhenUp={false}
           />
         </Grid>
-        <Grid size={{ xs: 6, md: 3 }}>
+        <Grid size={1}>
           <StatTile
             label="Invested"
             icon={<ShowChartIcon />}
@@ -666,7 +702,7 @@ function Home() {
             delta={percentDelta(row.cumulativeInvestment, prev.cumulativeInvestment, prevLabel)}
           />
         </Grid>
-        <Grid size={{ xs: 6, md: 3 }}>
+        <Grid size={1}>
           <StatTile
             label="Savings rate"
             icon={<SavingsOutlinedIcon />}
@@ -689,16 +725,6 @@ function Home() {
         <Grid size={{ xs: 12, lg: 8 }}>
           <Panel
             title="Income vs spending"
-            action={
-              <Typography variant="body2" color="text.secondary" sx={{ pr: 1 }}>
-                Net worth {convertToInr(netWorth, { decimals: 0 })}
-                <Tooltip title="Everything earned minus everything spent, across all months. Money invested still counts.">
-                  <Box component="span" sx={{ ml: 0.5, cursor: "help" }}>
-                    ⓘ
-                  </Box>
-                </Tooltip>
-              </Typography>
-            }
           >
             <IncomeVsSpending
               rowsByKey={rowsByKey}
