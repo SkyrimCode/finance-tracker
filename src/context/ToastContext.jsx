@@ -5,7 +5,10 @@ import {
   useMemo,
   useState,
 } from "react";
-import { Snackbar, Alert } from "@mui/material";
+import { Snackbar, Alert, Slide } from "@mui/material";
+
+// Rises from the bottom edge
+const SlideUp = (props) => <Slide {...props} direction="up" />;
 
 const ToastContext = createContext();
 
@@ -41,8 +44,16 @@ export const ToastProvider = ({ children }) => {
         autoHideDuration={3000}
         onClose={hideToast}
         anchorOrigin={{ vertical: "bottom", horizontal: "center" }}
+        slots={{ transition: SlideUp }}
+        // On phones, sit clear of the bottom navigation bar (56px + safe area)
+        sx={{ bottom: { xs: "calc(56px + 16px + env(safe-area-inset-bottom))", md: 24 } }}
       >
-        <Alert onClose={hideToast} severity={toast.severity} variant="filled">
+        <Alert
+          onClose={hideToast}
+          severity={toast.severity}
+          variant="filled"
+          sx={{ boxShadow: "0 8px 24px -8px rgba(0,0,0,0.35)", alignItems: "center" }}
+        >
           {toast.message}
         </Alert>
       </Snackbar>

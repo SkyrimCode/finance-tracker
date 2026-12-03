@@ -43,7 +43,7 @@ const palettes = {
   },
 };
 
-const FONT = '"Inter", "Segoe UI", system-ui, -apple-system, sans-serif';
+const FONT = '"IBM Plex Sans", "Segoe UI", system-ui, -apple-system, sans-serif';
 
 export const buildTheme = (mode) => {
   const palette = palettes[mode];
@@ -63,7 +63,7 @@ export const buildTheme = (mode) => {
     components: {
       MuiCssBaseline: {
         styleOverrides: {
-          body: { fontFeatureSettings: '"tnum" 1, "cv11" 1' },
+          body: { fontFeatureSettings: '"tnum" 1' },
         },
       },
       MuiButton: {
