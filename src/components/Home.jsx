@@ -620,7 +620,7 @@ function Home() {
               startIcon={rowsByKey[selected] ? <EditOutlinedIcon /> : <AddIcon />}
               sx={{ height: 40, borderRadius: 2.5, px: 2, flexShrink: 0, whiteSpace: "nowrap" }}
             >
-              {rowsByKey[selected] ? "Edit month" : "Add month"}
+              {rowsByKey[selected] ? "Edit" : "Add month"}
             </Button>
           </>
         }
