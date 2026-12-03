@@ -14,8 +14,9 @@ import {
   ListItemAvatar,
   ListItemButton,
   ListItemText,
+  ButtonBase,
+  Menu,
   MenuItem,
-  Select,
   Stack,
   Tooltip,
   Typography,
@@ -24,6 +25,9 @@ import { useTheme } from "@mui/material/styles";
 import AddIcon from "@mui/icons-material/Add";
 import ChevronLeftIcon from "@mui/icons-material/ChevronLeft";
 import ChevronRightIcon from "@mui/icons-material/ChevronRight";
+import ExpandMoreIcon from "@mui/icons-material/ExpandMore";
+import CalendarMonthOutlinedIcon from "@mui/icons-material/CalendarMonthOutlined";
+import EditOutlinedIcon from "@mui/icons-material/EditOutlined";
 import TrendingUpIcon from "@mui/icons-material/TrendingUp";
 import TrendingDownIcon from "@mui/icons-material/TrendingDown";
 import SavingsOutlinedIcon from "@mui/icons-material/SavingsOutlined";
@@ -127,45 +131,96 @@ const useChartColors = () => {
   };
 };
 
-const MonthSwitcher = ({ months, value, onChange }) => {
+// One bordered control: previous month, month name (opens a list), next month
+const MonthSwitcher = ({ months, value, onChange, current }) => {
+  const [anchor, setAnchor] = useState(null);
   const index = months.indexOf(value);
+  const pick = (key) => {
+    setAnchor(null);
+    onChange(key);
+  };
+  const arrowSx = { borderRadius: 0, width: 40, height: "100%", color: "text.secondary" };
+
   return (
-    <Stack direction="row" spacing={0.5} sx={{ alignItems: "center" }}>
+    <Stack
+      direction="row"
+      sx={{
+        height: 40,
+        flex: { xs: 1, sm: "none" },
+        border: 1,
+        borderColor: "divider",
+        borderRadius: 2.5,
+        bgcolor: "background.paper",
+        overflow: "hidden",
+        alignItems: "stretch",
+      }}
+    >
       <Tooltip title="Previous month">
         <span>
           <IconButton
             aria-label="Previous month"
             disabled={index <= 0}
             onClick={() => onChange(months[index - 1])}
+            sx={arrowSx}
           >
-            <ChevronLeftIcon />
+            <ChevronLeftIcon fontSize="small" />
           </IconButton>
         </span>
       </Tooltip>
-      <Select
-        value={value}
-        onChange={(e) => onChange(e.target.value)}
-        inputProps={{ "aria-label": "Month" }}
-        sx={{ minWidth: 130 }}
-        MenuProps={{ slotProps: { paper: { sx: { maxHeight: 320 } } } }}
+      <Divider orientation="vertical" flexItem />
+      <ButtonBase
+        onClick={(e) => setAnchor(e.currentTarget)}
+        aria-haspopup="listbox"
+        aria-expanded={Boolean(anchor)}
+        aria-label={`Month: ${monthShortLabel(value)}`}
+        sx={{
+          flex: 1,
+          px: 1.5,
+          gap: 0.75,
+          minWidth: 132,
+          justifyContent: "center",
+          fontWeight: 600,
+          fontSize: "0.9rem",
+          color: "text.primary",
+          "&:hover": { bgcolor: "action.hover" },
+        }}
       >
-        {[...months].reverse().map((key) => (
-          <MenuItem key={key} value={key}>
-            {monthShortLabel(key)}
-          </MenuItem>
-        ))}
-      </Select>
+        <CalendarMonthOutlinedIcon sx={{ fontSize: 18, color: "text.secondary" }} />
+        {monthShortLabel(value)}
+        <ExpandMoreIcon sx={{ fontSize: 18, color: "text.secondary" }} />
+      </ButtonBase>
+      <Divider orientation="vertical" flexItem />
       <Tooltip title="Next month">
         <span>
           <IconButton
             aria-label="Next month"
             disabled={index >= months.length - 1}
             onClick={() => onChange(months[index + 1])}
+            sx={arrowSx}
           >
-            <ChevronRightIcon />
+            <ChevronRightIcon fontSize="small" />
           </IconButton>
         </span>
       </Tooltip>
+      <Menu
+        anchorEl={anchor}
+        open={Boolean(anchor)}
+        onClose={() => setAnchor(null)}
+        anchorOrigin={{ vertical: "bottom", horizontal: "center" }}
+        transformOrigin={{ vertical: "top", horizontal: "center" }}
+        slotProps={{ paper: { sx: { maxHeight: 340, minWidth: 180, mt: 0.75 } } }}
+      >
+        {[...months].reverse().map((key) => (
+          <MenuItem key={key} selected={key === value} onClick={() => pick(key)}>
+            <ListItemText primary={monthShortLabel(key)} />
+            {key === current && (
+              <Typography variant="caption" color="text.secondary" sx={{ ml: 2 }}>
+                This month
+              </Typography>
+            )}
+          </MenuItem>
+        ))}
+      </Menu>
     </Stack>
   );
 };
@@ -552,14 +607,20 @@ function Home() {
         subtitle={`Here's how ${monthShortLabel(selected)} looks.`}
         actions={
           <>
-            <MonthSwitcher months={months} value={selected} onChange={setPicked} />
+            <MonthSwitcher
+              months={months}
+              value={selected}
+              current={thisMonth}
+              onChange={setPicked}
+            />
             <Button
               component={RouterLink}
               to={rowsByKey[selected] ? `/account/${selected}/update` : "/account/new"}
               variant="contained"
-              startIcon={<AddIcon />}
+              startIcon={rowsByKey[selected] ? <EditOutlinedIcon /> : <AddIcon />}
+              sx={{ height: 40, borderRadius: 2.5, px: 2, flexShrink: 0, whiteSpace: "nowrap" }}
             >
-              Add entries
+              {rowsByKey[selected] ? "Edit month" : "Add month"}
             </Button>
           </>
         }
