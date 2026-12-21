@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { signInWithPopup } from "firebase/auth";
-import { Alert, Box, Button, Card, CardContent, Stack, Typography } from "@mui/material";
+import { Alert, Box, Button, Card, CardContent, Link, Stack, Typography } from "@mui/material";
 import GoogleIcon from "@mui/icons-material/Google";
 import { auth, googleAuthProvider } from "../firebase";
 import logo from "../assets/logo/ftNew.png";
@@ -15,8 +15,9 @@ const Login = () => {
     setBusy(true);
     setError(null);
     try {
-      const result = await signInWithPopup(auth, googleAuthProvider);
-      localStorage.setItem("user", JSON.stringify(result.user));
+      // Firebase keeps the session itself; don't copy the user (it holds
+      // the refresh token) anywhere else
+      await signInWithPopup(auth, googleAuthProvider);
       navigate("/");
     } catch (err) {
       console.error(err);
@@ -66,6 +67,18 @@ const Login = () => {
             >
               {busy ? "Signing in…" : "Continue with Google"}
             </Button>
+            {/* Required wording when the reCAPTCHA badge is hidden (index.css) */}
+            <Typography variant="caption" color="text.secondary">
+              This site is protected by reCAPTCHA and the Google{" "}
+              <Link href="https://policies.google.com/privacy" target="_blank" rel="noopener noreferrer">
+                Privacy Policy
+              </Link>{" "}
+              and{" "}
+              <Link href="https://policies.google.com/terms" target="_blank" rel="noopener noreferrer">
+                Terms of Service
+              </Link>{" "}
+              apply.
+            </Typography>
           </Stack>
         </CardContent>
       </Card>

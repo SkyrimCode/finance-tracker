@@ -8,6 +8,7 @@ import {
   query,
   orderByChild,
   equalTo,
+  endBefore,
 } from "firebase/database";
 import { onAuthStateChanged } from "firebase/auth";
 import {
@@ -24,6 +25,17 @@ const db = getDatabase(app);
 
 // Every account's data lives under its Firebase uid.
 export const userPath = (user) => `users/${user.uid}`;
+
+// IDs from the URL end up in database paths, so only the shapes the app
+// creates are accepted. Anything else ("a%2Fb" decoding to "a/b", or ".#$[]"
+// that the SDK rejects) is treated as not found instead of reaching Firebase.
+const CARD_ID = /^[A-Za-z0-9_-]{1,40}$/; // Firebase push keys
+const MONTH_KEY = /^\d{4}-(0[1-9]|1[0-2])$/; // "2025-03"
+export const isCardId = (value) => CARD_ID.test(String(value ?? ""));
+export const isMonthKey = (value) => MONTH_KEY.test(String(value ?? ""));
+const assertId = (valid, what) => {
+  if (!valid) throw new Error(`That ${what} doesn't exist.`);
+};
 
 const requireUser = async () => {
   await auth.authStateReady();
@@ -66,10 +78,14 @@ export const fetchAccountRows = async () => {
 
 // One month row by its key ("2025-03"), or null if it has no transactions
 export const fetchAccountRecord = async (monthKey) => {
+  if (!isMonthKey(monthKey)) return null;
   const user = await requireUser();
   const rows = groupByMonth(await getMonthTransactions(user, monthKey));
   return rows[0] || null;
 };
+
+// How many months of edit history saveMonth keeps
+const HISTORY_MONTHS = 12;
 
 const hasAmount = (item) =>
   item &&
@@ -86,8 +102,9 @@ const hasAmount = (item) =>
  */
 export async function saveMonth(values, originalMonthKey = null) {
   const user = await requireUser();
+  if (originalMonthKey !== null) assertId(isMonthKey(originalMonthKey), "month");
   const monthKey = monthKeyFromLabel(values.monthYear);
-  if (!monthKey) throw new Error("Please pick a valid month.");
+  if (!isMonthKey(monthKey)) throw new Error("Please pick a valid month.");
 
   // One month = one page: refuse to create (or move onto) a month that
   // already has entries.
@@ -183,12 +200,23 @@ export async function saveMonth(values, originalMonthKey = null) {
   }
 
   if (changes.length) {
-    const historyKey = push(ref(db, `${userPath(user)}/history`)).key;
-    updates[`${userPath(user)}/history/${historyKey}`] = {
+    const historyPath = `${userPath(user)}/history`;
+    const historyKey = push(ref(db, historyPath)).key;
+    updates[`${historyPath}/${historyKey}`] = {
       at: now,
       month: monthKey,
       changes,
     };
+    // Keep only the last 12 months of history: entries older than that are
+    // removed in the same write
+    const cutoff = new Date();
+    cutoff.setMonth(cutoff.getMonth() - HISTORY_MONTHS);
+    const stale = await get(
+      query(ref(db, historyPath), orderByChild("at"), endBefore(cutoff.toISOString()))
+    );
+    for (const id of Object.keys(stale.val() || {})) {
+      updates[`${historyPath}/${id}`] = null;
+    }
   }
 
   // One atomic write: all rows of the month change together or not at all
@@ -209,6 +237,7 @@ export const fetchCards = async () => {
 
 // One card, or null if it doesn't exist
 export const fetchCard = async (cardId) => {
+  if (!isCardId(cardId)) return null;
   const user = await requireUser();
   const card = (await get(ref(db, `${cardsPath(user)}/${cardId}`))).val();
   return card ? { id: cardId, ...card } : null;
@@ -229,6 +258,7 @@ export const addCard = async (form) => {
 };
 
 export const updateCard = async (cardId, form) => {
+  assertId(isCardId(cardId), "card");
   const user = await requireUser();
   await update(ref(db, `${cardsPath(user)}/${cardId}`), {
     ...cardFields(form),
@@ -239,6 +269,7 @@ export const updateCard = async (cardId, form) => {
 // Archive a closed card (hidden from the dashboard and the main cards list,
 // bills kept) or bring it back.
 export const setCardArchived = async (cardId, archived) => {
+  assertId(isCardId(cardId), "card");
   const user = await requireUser();
   await update(ref(db, `${cardsPath(user)}/${cardId}`), {
     archived,
@@ -247,12 +278,23 @@ export const setCardArchived = async (cardId, archived) => {
 };
 
 // Save the bill of one cycle (key = due month, "YYYY-MM")
+// Amounts are stored as numbers (older bills hold text; reads use Number()).
+// An empty field is removed rather than saved as 0.
+const billAmount = (value, label) => {
+  if (value === "" || value === null || value === undefined) return null;
+  const n = Number(value);
+  if (!Number.isFinite(n) || n < 0) throw new Error(`${label} must be a positive number.`);
+  return roundMoney(n);
+};
+
 export const saveStatement = async (cardId, key, { totalDue, amountPaid, billPaid }) => {
+  assertId(isCardId(cardId), "card");
+  assertId(isMonthKey(key), "bill month");
   const user = await requireUser();
   await update(ref(db, `${cardsPath(user)}/${cardId}/statements/${key}`), {
-    totalDue,
-    amountPaid,
-    billPaid,
+    totalDue: billAmount(totalDue, "Total due"),
+    amountPaid: billAmount(amountPaid, "Amount paid"),
+    billPaid: Boolean(billPaid),
     updatedAt: new Date().toISOString(),
   });
 };

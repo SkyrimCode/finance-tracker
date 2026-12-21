@@ -1,8 +1,9 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Link as RouterLink, Outlet, useLocation, useNavigate } from "react-router-dom";
 import {
   AppBar,
   Avatar,
+  Badge,
   BottomNavigation,
   BottomNavigationAction,
   Box,
@@ -30,6 +31,9 @@ import LightModeOutlinedIcon from "@mui/icons-material/LightModeOutlined";
 import ChevronLeftIcon from "@mui/icons-material/ChevronLeft";
 import ChevronRightIcon from "@mui/icons-material/ChevronRight";
 import LogoutIcon from "@mui/icons-material/Logout";
+import HowToRegOutlinedIcon from "@mui/icons-material/HowToRegOutlined";
+import { useAccess } from "../../hooks/useAccess";
+import { watchAccessRequests } from "../../data/access";
 import { signOut } from "firebase/auth";
 import { auth } from "../../firebase";
 import { useColorMode } from "../../theme";
@@ -45,8 +49,32 @@ const WIDE = 232;
 const NARROW = 72;
 const COLLAPSED_KEY = "sidebarCollapsed";
 
-const activeIndex = (pathname) => {
-  const i = NAV.findIndex((item) => item.to !== "/" && pathname.startsWith(item.to));
+// Only admins see this; the badge counts requests waiting for approval
+const ACCESS_ITEM = { label: "Access", to: "/admin/access", icon: <HowToRegOutlinedIcon />, badge: true };
+
+const usePendingRequests = (isAdmin) => {
+  const [count, setCount] = useState(0);
+  useEffect(() => {
+    if (!isAdmin) return undefined;
+    return watchAccessRequests(
+      (list) => setCount(list.filter((r) => r.status === "pending").length),
+      () => setCount(0)
+    );
+  }, [isAdmin]);
+  return isAdmin ? count : 0;
+};
+
+const withBadge = (item, count) =>
+  item.badge && count > 0 ? (
+    <Badge badgeContent={count} color="error">
+      {item.icon}
+    </Badge>
+  ) : (
+    item.icon
+  );
+
+const activeIndex = (nav, pathname) => {
+  const i = nav.findIndex((item) => item.to !== "/" && pathname.startsWith(item.to));
   return i === -1 ? (pathname === "/" ? 0 : false) : i;
 };
 
@@ -81,7 +109,6 @@ const AccountMenu = () => {
   const handleSignOut = async () => {
     setAnchor(null);
     await signOut(auth);
-    localStorage.removeItem("user");
     navigate("/login");
   };
 
@@ -145,7 +172,10 @@ const AppShell = () => {
   const theme = useTheme();
   const desktop = useMediaQuery(theme.breakpoints.up("md"));
   const { pathname } = useLocation();
-  const current = activeIndex(pathname);
+  const { isAdmin } = useAccess();
+  const pending = usePendingRequests(isAdmin);
+  const nav = isAdmin ? [...NAV, ACCESS_ITEM] : NAV;
+  const current = activeIndex(nav, pathname);
   const [collapsed, setCollapsed] = useState(
     () => localStorage.getItem(COLLAPSED_KEY) === "true"
   );
@@ -177,7 +207,7 @@ const AppShell = () => {
             <Brand collapsed={collapsed} />
           </Toolbar>
           <List component="nav" aria-label="Main" sx={{ px: 1.5, flexGrow: 1 }}>
-            {NAV.map((item, i) => {
+            {nav.map((item, i) => {
               const button = (
                 <ListItemButton
                   key={item.to}
@@ -187,7 +217,7 @@ const AppShell = () => {
                   aria-current={current === i ? "page" : undefined}
                   sx={{ mb: 0.5, px: 1.5, justifyContent: collapsed ? "center" : "flex-start" }}
                 >
-                  <ListItemIcon sx={{ minWidth: collapsed ? 0 : 40 }}>{item.icon}</ListItemIcon>
+                  <ListItemIcon sx={{ minWidth: collapsed ? 0 : 40 }}>{withBadge(item, pending)}</ListItemIcon>
                   {!collapsed && <ListItemText primary={item.label} />}
                 </ListItemButton>
               );
@@ -254,13 +284,13 @@ const AppShell = () => {
           }}
         >
           <BottomNavigation component="nav" aria-label="Main" showLabels value={current}>
-            {NAV.map((item) => (
+            {nav.map((item) => (
               <BottomNavigationAction
                 key={item.to}
                 component={RouterLink}
                 to={item.to}
                 label={item.label}
-                icon={item.icon}
+                icon={withBadge(item, pending)}
               />
             ))}
           </BottomNavigation>

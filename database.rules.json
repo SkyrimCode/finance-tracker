@@ -1,12 +1,119 @@
 {
   "rules": {
+    "admins": {
+      "$uid": {
+        ".read": "auth != null && auth.uid === $uid"
+      }
+    },
+
+    "settings": {
+      "approver": {
+        ".read": "auth != null"
+      }
+    },
+
+    "allowedUids": {
+      ".read": "auth != null && root.child('admins/' + auth.uid).val() === true",
+      "$uid": {
+        ".read": "auth != null && auth.uid === $uid",
+        ".write": "auth != null && auth.token.email_verified === true && root.child('admins/' + auth.uid).val() === true",
+        ".validate": "newData.val() === true"
+      }
+    },
+
+    "accessRequests": {
+      ".read": "auth != null && root.child('admins/' + auth.uid).val() === true",
+      "$uid": {
+        ".read": "auth != null && auth.uid === $uid",
+        ".write": "auth != null && auth.token.email_verified === true && ((auth.uid === $uid && newData.child('status').val() === 'pending' && (!data.exists() || data.child('status').val() === 'rejected' || data.child('status').val() === 'revoked')) || root.child('admins/' + auth.uid).val() === true)",
+        ".validate": "newData.hasChildren(['email', 'status', 'requestedAt'])",
+        "email": {
+          ".validate": "newData.isString() && newData.val().length <= 120 && (newData.val() === auth.token.email || root.child('admins/' + auth.uid).val() === true)"
+        },
+        "name": { ".validate": "newData.isString() && newData.val().length <= 100" },
+        "message": { ".validate": "newData.isString() && newData.val().length <= 300" },
+        "status": { ".validate": "newData.isString() && newData.val().matches(/^(pending|approved|rejected|revoked)$/)" },
+        "requestedAt": { ".validate": "newData.isString() && newData.val().length <= 30" },
+        "decidedAt": { ".validate": "newData.isString() && newData.val().length <= 30" },
+        "decidedBy": { ".validate": "newData.isString() && newData.val().length <= 120" },
+        "$other": { ".validate": false }
+      }
+    },
+
     "users": {
       "$uid": {
-        ".read": "auth != null && auth.token.email_verified === true && $uid === auth.uid",
-        ".write": "auth != null && auth.token.email_verified === true && $uid === auth.uid",
+        ".read": "auth != null && auth.uid === $uid && auth.token.email_verified === true && (root.child('allowedUids/' + $uid).val() === true || root.child('admins/' + $uid).val() === true)",
+        ".write": "auth != null && auth.uid === $uid && auth.token.email_verified === true && (root.child('allowedUids/' + $uid).val() === true || root.child('admins/' + $uid).val() === true)",
+
         "transactions": {
-          ".indexOn": ["month"]
-        }
+          ".indexOn": ["month"],
+          "$txId": {
+            ".validate": "newData.hasChildren(['type', 'amount', 'date', 'month', 'category'])",
+            "type": { ".validate": "newData.isString() && newData.val().matches(/^(income|expense|investment)$/)" },
+            "amount": { ".validate": "newData.isNumber() && newData.val() > -1000000000 && newData.val() < 1000000000" },
+            "date": { ".validate": "newData.isString() && newData.val().matches(/^\\d{4}-\\d{2}-\\d{2}$/)" },
+            "month": { ".validate": "newData.isString() && newData.val().matches(/^\\d{4}-\\d{2}$/)" },
+            "category": { ".validate": "newData.isString() && newData.val().length <= 40" },
+            "categorySource": { ".validate": "newData.isString() && newData.val().matches(/^(rules|ai|user)$/)" },
+            "note": { ".validate": "newData.isString() && newData.val().length <= 300" },
+            "investmentType": { ".validate": "newData.isString() && newData.val().length <= 30" },
+            "usdAmount": { ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() < 1000000000" },
+            "createdAt": { ".validate": "newData.isString() && newData.val().length <= 30" },
+            "updatedAt": { ".validate": "newData.isString() && newData.val().length <= 30" },
+            "source": {
+              "index": { ".validate": "newData.isNumber()" },
+              "itemId": { ".validate": "newData.isString() && newData.val().length <= 40" },
+              "monthId": { ".validate": "newData.isString() && newData.val().length <= 40" },
+              "$other": { ".validate": false }
+            },
+            "$other": { ".validate": false }
+          }
+        },
+
+        "cards": {
+          "$cardId": {
+            ".validate": "newData.hasChildren(['bankName', 'statementDate', 'dueDate'])",
+            "bankName": { ".validate": "newData.isString() && newData.val().length <= 60" },
+            "cardName": { ".validate": "newData.isString() && newData.val().length <= 60" },
+            "statementDate": { ".validate": "newData.isNumber() && newData.val() >= 1 && newData.val() <= 31" },
+            "dueDate": { ".validate": "newData.isNumber() && newData.val() >= 1 && newData.val() <= 31" },
+            "archived": { ".validate": "newData.isBoolean()" },
+            "archivedAt": { ".validate": "newData.isString() && newData.val().length <= 30" },
+            "displayOrder": { ".validate": "newData.isNumber()" },
+            "createdAt": { ".validate": "newData.isString() && newData.val().length <= 30" },
+            "updatedAt": { ".validate": "newData.isString() && newData.val().length <= 30" },
+            "statements": {
+              "$key": {
+                ".validate": "$key.matches(/^\\d{4}-\\d{2}$/) && newData.hasChildren(['updatedAt'])",
+                "totalDue": { ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() < 1000000000" },
+                "amountPaid": { ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() < 1000000000" },
+                "billPaid": { ".validate": "newData.isBoolean()" },
+                "updatedAt": { ".validate": "newData.isString() && newData.val().length <= 30" },
+                "$other": { ".validate": false }
+              }
+            },
+            "$other": { ".validate": false }
+          }
+        },
+
+        "history": {
+          ".indexOn": ["at"],
+          "$entryId": {
+            ".validate": "newData.hasChildren(['at', 'changes'])",
+            "at": { ".validate": "newData.isString() && newData.val().length <= 30" },
+            "month": { ".validate": "newData.isString() && newData.val().matches(/^\\d{4}-\\d{2}$/)" },
+            "changes": { ".validate": "newData.hasChildren()" },
+            "$other": { ".validate": false }
+          }
+        },
+
+        "migrations": {
+          "$migrationId": { ".validate": "newData.hasChildren(['at'])" }
+        },
+
+        "legacyHistory": { ".validate": false },
+
+        "$other": { ".validate": false }
       }
     }
   }

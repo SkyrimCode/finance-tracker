@@ -46,6 +46,7 @@ import {
 } from "chart.js";
 import { Bar, Doughnut } from "react-chartjs-2";
 import { useCards, useMonthRows } from "../hooks/useData";
+import { useAccess } from "../hooks/useAccess";
 import { PageSkeleton } from "./ui/Loading";
 import PageHeader from "./ui/PageHeader";
 import StatTile from "./ui/StatTile";
@@ -573,7 +574,7 @@ const InvestmentMix = ({ rowsByKey, months }) => {
 function Home() {
   const { rows, loading } = useMonthRows();
   const { cards } = useCards();
-  const user = JSON.parse(localStorage.getItem("user") || "null");
+  const { user } = useAccess(); // the signed-in Firebase user
   const firstName = user?.displayName?.split(" ")[0];
 
   const rowsByKey = useMemo(() => Object.fromEntries(rows.map((r) => [r.id, r])), [rows]);

@@ -7,3 +7,9 @@ html {
 body {
   margin: 0;
 }
+
+/* App Check's reCAPTCHA badge would cover the mobile navigation. Hiding it
+   is allowed when the sign-in page carries the reCAPTCHA notice (Login.jsx). */
+.grecaptcha-badge {
+  visibility: hidden;
+}

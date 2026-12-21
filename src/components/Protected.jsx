@@ -5,6 +5,9 @@ import { Alert, AlertTitle, Box, Button, Typography } from "@mui/material";
 import { auth } from "../firebase";
 import { FullScreenLoader } from "./ui/Loading";
 import { ensureMigrated } from "../data/migrate";
+import { watchAccess } from "../data/access";
+import { AccessContext } from "../hooks/useAccess";
+import RequestAccess from "./RequestAccess";
 
 // Holds the app until this account's data is on the transaction model.
 const MigrationGate = ({ user, children }) => {
@@ -55,6 +58,26 @@ const MigrationGate = ({ user, children }) => {
   return <FullScreenLoader />;
 };
 
+// Lets in admins and approved accounts; everyone else gets the request
+// screen. Watches live, so an approval opens the app without a reload.
+const AccessGate = ({ user, children }) => {
+  const [access, setAccess] = useState({ loading: true });
+
+  useEffect(() => watchAccess(user, setAccess), [user]);
+
+  if (access.loading) return <FullScreenLoader />;
+  if (!access.allowed) {
+    return <RequestAccess user={user} request={access.request} approver={access.approver} />;
+  }
+  return (
+    <AccessContext.Provider
+      value={{ user, isAdmin: access.isAdmin, isApprover: access.isApprover, approver: access.approver }}
+    >
+      {children}
+    </AccessContext.Provider>
+  );
+};
+
 // Trusts Firebase's own auth state instead of a token copied to localStorage,
 // which goes stale when the session expires.
 const Protected = () => {
@@ -65,9 +88,11 @@ const Protected = () => {
   if (user === undefined) return <FullScreenLoader />;
   if (!user) return <Navigate to="/login" replace />;
   return (
-    <MigrationGate key={user.uid} user={user}>
-      <Outlet />
-    </MigrationGate>
+    <AccessGate key={user.uid} user={user}>
+      <MigrationGate user={user}>
+        <Outlet />
+      </MigrationGate>
+    </AccessGate>
   );
 };
 

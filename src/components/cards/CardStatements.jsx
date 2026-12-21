@@ -13,6 +13,7 @@ import {
   TableRow,
 } from "@mui/material";
 import HistoryIcon from "@mui/icons-material/History";
+import SearchOffIcon from "@mui/icons-material/SearchOff";
 import PageHeader from "../ui/PageHeader";
 import EmptyState from "../ui/EmptyState";
 import StatTile from "../ui/StatTile";
@@ -68,6 +69,24 @@ const CardStatements = () => {
   );
 
   if (card === undefined) return <PageSkeleton tiles={2} />;
+  if (card === null) {
+    return (
+      <>
+        <PageHeader title="Card not found" crumbs={[{ label: "Cards", to: "/cards" }, { label: "Not found" }]} />
+        <Card>
+          <EmptyState
+            icon={<SearchOffIcon />}
+            title="This card doesn't exist"
+            action={
+              <Button component={RouterLink} to="/cards" variant="outlined">
+                Back to cards
+              </Button>
+            }
+          />
+        </Card>
+      </>
+    );
+  }
 
   const name = card?.cardName || "Card";
   const crumbs = [

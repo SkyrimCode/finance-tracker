@@ -70,8 +70,9 @@ const CardDetails = () => {
         // empty one on view made the list show "Due in X days" for ₹0.)
         const { statement } = getBillStatus(data);
         setForm({
-          totalDue: statement.totalDue ?? "",
-          amountPaid: statement.amountPaid ?? "",
+          // As text: the inputs and the "paid in full" check compare strings
+          totalDue: String(statement.totalDue ?? ""),
+          amountPaid: String(statement.amountPaid ?? ""),
           billPaid: Boolean(statement.billPaid),
         });
       })
