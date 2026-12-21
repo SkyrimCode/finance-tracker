@@ -12,7 +12,7 @@ import { PageSkeleton } from "../ui/Loading";
 import CardTile from "./CardTile";
 import { useCards } from "../../hooks/useData";
 import { getBillStatus } from "../../utils/cardUtils";
-import { convertToInr } from "../../utils/genericUtils";
+import { convertToInr, currentMonthKey, monthShortLabel } from "../../utils/genericUtils";
 
 // Most urgent first: overdue, due soon, due later, then paid / no bill
 const ORDER = { overdue: 0, urgent: 1, soon: 2, later: 3, paid: 4, none: 5 };
@@ -44,7 +44,12 @@ const Cards = () => {
     (s, { status }) => s + (status.tone === "paid" ? 0 : Math.max(0, status.bill - status.paid)),
     0
   );
-  const dueSoon = list.filter(({ status }) => ["overdue", "urgent", "soon"].includes(status.tone)).length;
+  // Card bills of this month (statements are keyed by the month they're due)
+  const thisMonth = currentMonthKey();
+  const spentThisMonth = list.reduce(
+    (sum, { card }) => sum + (Number(card.statements?.[thisMonth]?.totalDue) || 0),
+    0
+  );
   const billedThisYear = list.reduce(
     (sum, { card }) =>
       sum +
@@ -84,7 +89,11 @@ const Cards = () => {
               <StatTile label="Outstanding now" value={convertToInr(outstanding, { decimals: 0 })} accent="expense" />
             </Grid>
             <Grid size={{ xs: 6, sm: 4 }}>
-              <StatTile label="Due soon or late" value={dueSoon} accent="primary" />
+              <StatTile
+                label={`Spent in ${monthShortLabel(thisMonth)}`}
+                value={convertToInr(spentThisMonth, { decimals: 0 })}
+                accent="primary"
+              />
             </Grid>
             <Grid size={{ xs: 6, sm: 4 }}>
               <StatTile label={`Billed in ${year}`} value={convertToInr(billedThisYear, { decimals: 0 })} accent="investment" />

@@ -171,7 +171,7 @@ const InvestmentTypeField = ({ name }) => (
   </Field>
 );
 
-const Section = ({ section, form, focusName, setFocusName }) => {
+const Section = ({ section, form }) => {
   const { values } = useFormState({ subscription: { values: true } });
   const { type, title, hint, addLabel, notePlaceholder } = section;
   const items = values[type] || [];
@@ -189,12 +189,21 @@ const Section = ({ section, form, focusName, setFocusName }) => {
       <Divider />
       <FieldArray name={type}>
         {({ fields }) => {
+          // Newest entries are on top, so a new row goes first and gets focus
           const addRow = () => {
-            setFocusName(`${type}[${fields.length}]`);
-            fields.push(type === "investment" ? { ...NEW_ROW, type: "" } : { ...NEW_ROW });
+            fields.unshift(type === "investment" ? { ...NEW_ROW, type: "" } : { ...NEW_ROW });
+            requestAnimationFrame(() =>
+              document.querySelector(`input[name="${type}[0].amount"]`)?.focus()
+            );
           };
+          const addButton = (
+            <Button startIcon={<AddIcon />} onClick={addRow} sx={{ mb: fields.length ? 2 : 0 }}>
+              {addLabel}
+            </Button>
+          );
           return (
             <Box sx={{ p: 2 }}>
+              {addButton}
               <Stack spacing={2} divider={<Divider flexItem sx={{ display: { md: "none" } }} />}>
                 {fields.map((name, index) => (
                   <Grid key={name} container spacing={1.5} sx={{ alignItems: "flex-start" }}>
@@ -221,7 +230,6 @@ const Section = ({ section, form, focusName, setFocusName }) => {
                             label={isUs(index) ? "Amount (₹ equivalent)" : "Amount"}
                             form={form}
                             onEnter={addRow}
-                            autoFocus={focusName === name}
                             required
                           />
                         </Grid>
@@ -237,7 +245,6 @@ const Section = ({ section, form, focusName, setFocusName }) => {
                             label="Amount"
                             form={form}
                             onEnter={addRow}
-                            autoFocus={focusName === name}
                           />
                         </Grid>
                         <Grid size={{ xs: 12, sm: 8, md: 5 }}>
@@ -262,13 +269,10 @@ const Section = ({ section, form, focusName, setFocusName }) => {
                 ))}
               </Stack>
               {fields.length === 0 && (
-                <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>
+                <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>
                   Nothing added yet.
                 </Typography>
               )}
-              <Button startIcon={<AddIcon />} onClick={addRow} sx={{ mt: fields.length ? 2 : 0 }}>
-                {addLabel}
-              </Button>
             </Box>
           );
         }}
@@ -316,11 +320,20 @@ const SaveBar = ({ submitting, onCancel, isUpdate }) => {
 };
 
 // Form values for a month row loaded from transactions
+// The form lists each section newest first; saving goes back to oldest
+// first, so entries added together keep the order they were typed in.
+const newestFirst = (items) => [...(items || [])].reverse();
 const toFormValues = (row) => ({
   monthYear: row.monthYear,
-  income: row.income,
-  expense: row.expense,
-  investment: row.investment,
+  income: newestFirst(row.income),
+  expense: newestFirst(row.expense),
+  investment: newestFirst(row.investment),
+});
+const fromFormValues = (values) => ({
+  ...values,
+  income: newestFirst(values.income),
+  expense: newestFirst(values.expense),
+  investment: newestFirst(values.investment),
 });
 
 // Every row with a note needs an amount (rows without an amount are skipped
@@ -357,7 +370,6 @@ function CreateMonth() {
   // refresh can't open an empty form that would overwrite the month on submit.
   const [initialValues, setInitialValues] = useState(isUpdate ? undefined : EMPTY_MONTH);
   const [loadError, setLoadError] = useState(null);
-  const [focusName, setFocusName] = useState(null);
 
   useEffect(() => {
     if (!isUpdate) return;
@@ -376,7 +388,7 @@ function CreateMonth() {
 
   const onSubmit = async (values) => {
     try {
-      const { monthKey, count } = await saveMonth(values, isUpdate ? id : null);
+      const { monthKey, count } = await saveMonth(fromFormValues(values), isUpdate ? id : null);
       showToast(isUpdate ? "Month updated" : "Month saved");
       navigate(count > 0 ? `/account/${monthKey}` : "/account");
     } catch (error) {
@@ -427,8 +439,6 @@ function CreateMonth() {
                   key={section.type}
                   section={section}
                   form={form}
-                  focusName={focusName}
-                  setFocusName={setFocusName}
                 />
               ))}
             </Stack>

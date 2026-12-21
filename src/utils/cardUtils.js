@@ -36,21 +36,10 @@ const cycleForStatementMonth = (year, month, stmtDay, dueDay) => {
   return { key: monthKeyOf(dueDate), statementDate, dueDate };
 };
 
-// True when nothing is owed on a statement: not entered, ₹0, or paid.
-const isSettled = (statement = {}) => {
-  const bill = Number(statement.totalDue) || 0;
-  return (
-    bill === 0 ||
-    Boolean(statement.billPaid) ||
-    (Number(statement.amountPaid) || 0) >= bill
-  );
-};
-
-// The bill the user should be looking at as of `today`:
-// - the most recent statement, while it is unpaid or not yet past due;
-// - once it is settled and its due date has passed, the next cycle (whose
-//   statement may not be generated yet), so a paid bill from last month
-//   doesn't keep showing as "Fully Paid".
+// The bill the user should be looking at as of `today`: the most recent
+// statement, from its statement day until the next statement is generated.
+// A paid bill keeps showing as paid after its due date, rather than jumping
+// ahead to a next cycle that has no statement yet.
 export function getCurrentCycle(card, today = new Date()) {
   const t = startOfDay(today);
   const stmtDay = Number(card?.statementDate);
@@ -62,15 +51,6 @@ export function getCurrentCycle(card, today = new Date()) {
   let latest = cycleForStatementMonth(t.getFullYear(), t.getMonth(), stmtDay, dueDay);
   if (t < latest.statementDate) {
     latest = cycleForStatementMonth(t.getFullYear(), t.getMonth() - 1, stmtDay, dueDay);
-  }
-
-  if (t > latest.dueDate && isSettled(card.statements?.[latest.key])) {
-    return cycleForStatementMonth(
-      latest.statementDate.getFullYear(),
-      latest.statementDate.getMonth() + 1,
-      stmtDay,
-      dueDay
-    );
   }
   return latest;
 }

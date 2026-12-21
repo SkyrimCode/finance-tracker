@@ -54,7 +54,7 @@ const Section = ({ type, title, items, total }) => (
     />
     <Divider />
     <List disablePadding>
-      {items.map((item, i) => (
+      {[...items].reverse().map((item, i) => (
         <Box key={item.id || i}>
           {i > 0 && <Divider component="li" variant="inset" />}
           <ListItem sx={{ py: 1.25 }}>

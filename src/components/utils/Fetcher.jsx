@@ -16,6 +16,7 @@ import {
   groupByMonth,
   monthKeyFromLabel,
   roundMoney,
+  toDateString,
 } from "../../data/transactions";
 import { guessCategory, INVESTMENT_CATEGORY } from "../../data/categories";
 
@@ -104,6 +105,19 @@ export async function saveMonth(values, originalMonthKey = null) {
     : {};
   const base = `${userPath(user)}/transactions`;
   const now = new Date().toISOString();
+  // Date for a new entry: today when editing the current month, otherwise
+  // the month's latest date so far, so it sorts as the newest entry
+  const today = toDateString(new Date());
+  const latestInMonth = Object.values(existing)
+    .map((tx) => tx.date)
+    .filter((d) => d && String(d).startsWith(monthKey))
+    .reduce((max, d) => (d > max ? d : max), `${monthKey}-01`);
+  const newEntryDate = (item) =>
+    item.timestamp
+      ? dateInMonth(monthKey, item.timestamp)
+      : today.startsWith(monthKey)
+        ? today
+        : latestInMonth;
   const updates = {};
   const kept = new Set();
   const changes = [];
@@ -134,7 +148,7 @@ export async function saveMonth(values, originalMonthKey = null) {
       const tx = {
         type,
         amount: roundMoney(Number(item.amount)),
-        date: prev && prev.month === monthKey ? prev.date : dateInMonth(monthKey, item.timestamp),
+        date: prev && prev.month === monthKey ? prev.date : newEntryDate(item),
         month: monthKey,
         category,
         categorySource,
